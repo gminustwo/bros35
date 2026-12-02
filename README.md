@@ -3,8 +3,6 @@
 [![release](https://img.shields.io/github/v/release/gminustwo/bros35?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange&include_prereleases)](https://github.com/gminustwo/bros35/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/gminustwo/bros35/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/bros35/releases)
 [![Discord](https://img.shields.io/discord/1576040809227227343?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/RYY2vqNapH)
-[![Patreon](https://img.shields.io/badge/Patreon-support-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/rengar1)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rengar12707)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
 **bros35** runs *Super Mario Bros. 35* (Nintendo Switch, 2020) natively on Windows, macOS (Apple Silicon) and Linux,
