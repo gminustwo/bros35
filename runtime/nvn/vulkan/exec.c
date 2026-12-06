@@ -628,6 +628,14 @@ uint64_t renderer_submitted_seq(void) {
     return s;
 }
 
+// (the freeze watch, runtime/kernel.c) without seq_lock - the stuck thread may hold it: submissions made, how many the
+// GPU finished, whether the upload ring is starved
+void renderer_gpu_progress(uint64_t *submitted, uint64_t *finished, bool *starved) {
+    *submitted = __atomic_load_n(&submit_seq, __ATOMIC_RELAXED);
+    *finished = g_vk.dev ? vk_completed_seq() : 0;
+    *starved = ring_starved;
+}
+
 VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
     Sub *s = sub();
     for (;;) {
@@ -7449,7 +7457,21 @@ static void exec_list(uint64_t handle, int depth) {
     }
 }
 
+// (test) LARECOMP_TEST_FREEZE=<frame>:<seconds>: the game thread stops in here that long once the frame count reaches
+// <frame> - a freeze inside the renderer like issue #4's, for the freeze watch's log lines (runtime/kernel.c)
+static void test_freeze(void) {
+    static int armed = -1;
+    static unsigned long long at, secs;
+    if (armed < 0) armed = getenv("LARECOMP_TEST_FREEZE") && sscanf(getenv("LARECOMP_TEST_FREEZE"), "%llu:%llu", &at, &secs) == 2;
+    extern uint64_t renderer_present_count(void);
+    if (!armed || renderer_present_count() < at) return;
+    armed = 0;
+    LOG("[test] the game thread stops in the renderer for %llu s (LARECOMP_TEST_FREEZE)\n", secs);
+    plat_sleep_until_ns(plat_now_ns() + secs * 1000000000ull);
+}
+
 void backend_execute(uint64_t handle) {
+    test_freeze();
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     PROF_T0();
     exec_list(handle, 0);

@@ -87,6 +87,7 @@ def parse(text):
          "notable": {}, "end": None, "end_line": None, "lines": len(lines)}
     fatal = exc = crash_head = None
     devlost = hang = closed = False
+    hang_line = None
     for i, ln in enumerate(lines):
         if ln.startswith("[paths] data: "):
             p = ln[14:]
@@ -148,6 +149,10 @@ def parse(text):
             devlost = True
         elif ln.startswith("[hang] ====="):
             hang = True
+        elif ln.startswith("[hang] no frame presented") or ln.startswith("[hang] still no frame"):
+            hang, hang_line = True, ln  # (runtime/kernel.c stall_watch: the game froze; the newest note says for how long)
+        elif ln.startswith("[hang] frames again"):
+            hang, hang_line = False, None  # (it came back: a long load, not the end)
         elif ln.strip() == "window closed" or ln.startswith("[exit] "):
             closed = True
         for label, rx in NOTABLE:
@@ -162,7 +167,7 @@ def parse(text):
         r["end"], r["end_line"] = "crash", fatal or exc or crash_head
         r["crash_head"] = crash_head
     elif hang:
-        r["end"], r["end_line"] = "hang", next((x for x in lines if x.startswith("[hang] =====") and x.strip() != "[hang] ====="), None)
+        r["end"], r["end_line"] = "hang", hang_line or next((x for x in lines if x.startswith("[hang] =====") and x.strip() != "[hang] ====="), None)
     elif closed:
         r["end"] = "ok"
     else:
