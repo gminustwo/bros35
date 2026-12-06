@@ -871,6 +871,23 @@ void kernel_reset(void) {
 // here) - where a boot that stops making progress is stuck
 static bool guest_ptr_ok(uint64_t p) { return p >= GUEST_LO && p + 16 <= GUEST_HI && !(p & 7); }
 
+// The host side of a thread that isn't waiting (issue #4: a game thread that never came back from the renderer showed
+// only the game's stack): its host call stack, down to the first game function - the guest stack goes on from there.
+static void dump_host_stack(KThread *t) {
+    uint64_t pcs[32];
+    int n = plat_thread_backtrace((uintptr_t)t->host, pcs, 32);
+    if (!n) {
+        LOG("[hang]   host stack: not available\n");
+        return;
+    }
+    char f[192];
+    for (int i = 0; i < n; i++) {
+        plat_frame_text(pcs[i], f, sizeof f);
+        LOG("[hang]   host #%d %llx %s\n", i, (unsigned long long)pcs[i], f);
+        if (!strncmp(f, "f_", 2)) break;  // (game code from here on)
+    }
+}
+
 static void dump_threads_(bool running_only) {
     static const char *const kinds[] = {"run", "mutex", "condvar", "arbiter"};
     // (a deadlock may hold the kernel lock: read the thread list without it after a few seconds of trying; a short
@@ -901,7 +918,9 @@ static void dump_threads_(bool running_only) {
                 (unsigned long long)off, (unsigned long long)t->last_fn_lr, fl ? fl : "?", (unsigned long long)o2);
         }
         const char *ln = loader_symbol_at(c->x[30], &off);
-        LOG("[hang]   pc %llx lr %llx %s+%llx sp %llx x0 %llx x1 %llx x2 %llx\n", (unsigned long long)c->pc,
+        const char *host_fn = hle_name_at(c->pc);  // (in a host function: its name - an address said nothing, issue #4)
+        LOG("[hang]   pc %llx%s%s%s lr %llx %s+%llx sp %llx x0 %llx x1 %llx x2 %llx\n", (unsigned long long)c->pc,
+            host_fn ? " (in the host's " : "", host_fn ? host_fn : "", host_fn ? ")" : "",
             (unsigned long long)c->x[30], ln ? ln : "?", (unsigned long long)off, (unsigned long long)c->sp,
             (unsigned long long)c->x[0], (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
         uint64_t fp = c->x[29];
@@ -913,6 +932,7 @@ static void dump_threads_(bool running_only) {
             if (next <= fp) break;
             fp = next;
         }
+        if (t->started && !t->finished && !(t->wait_kind & 3) && !t->in_sync_wait) dump_host_stack(t);
     }
     if (running_only)
         LOG("[hang]   (waiting: %d on a mutex, %d on a condvar, %d on an arbiter, %d on a GPU sync)\n", skipped[1],
@@ -961,20 +981,48 @@ static void *short_stall_watch(void *arg) {
 // Stall watch (on by default; LARECOMP_STALL_DUMP=<seconds>, 0 = off): when no frame has been presented for that
 // long, the guest threads are dumped once (per stall) - an intermittent freeze in the menus and the intro left
 // nothing in the log, and the periodic LARECOMP_HANG_DUMP (the kernel lock every few seconds) seems to hide it.
+// The GPU's side of a freeze: work it still has (stuck there) or none (the holdup is on the CPU). Asked after the
+// thread dump: a driver that blocks this call while a stuck thread holds its lock doesn't cost the dump.
+static void log_gpu_progress(void) {
+    extern void renderer_gpu_progress(uint64_t *submitted, uint64_t *finished, bool *starved);  // (vulkan/exec.c)
+    uint64_t sub = 0, fin = 0;
+    bool starved = false;
+    renderer_gpu_progress(&sub, &fin, &starved);
+    LOG("[hang] GPU: %llu submissions, %llu finished (%s)%s\n", (unsigned long long)sub, (unsigned long long)fin,
+        fin >= sub ? "nothing left for it to do: the holdup is on the CPU's side" : "it still has work: stuck there, or slow",
+        starved ? "; the upload ring is starved" : "");
+}
+
 static void *stall_watch(void *arg) {
     double secs = *(double *)arg;
     extern uint64_t renderer_present_count(void);
     uint64_t last = renderer_present_count(), since = plat_now_ns();
     bool dumped = false;
+    double next_note = 0;
     for (;;) {
         plat_sleep_until_ns(plat_now_ns() + 1000000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
         extern bool g_debug_frame;  // (a debug frame, saving its passes, takes longer)
-        if (n != last || g_debug_frame) { last = n; since = now; dumped = false; continue; }
-        if (!dumped && last > 0 && now - since > (uint64_t)(secs * 1e9)) {
+        if (n != last || g_debug_frame) {
+            if (dumped && n != last)  // (it came back: a long load, or a freeze that ended)
+                LOG("[hang] frames again (frame %llu) after %.0f s without one\n", (unsigned long long)n, (now - since) / 1e9);
+            last = n; since = now; dumped = false;
+            continue;
+        }
+        double gone = (now - since) / 1e9;
+        if (!dumped && last > 0 && gone > secs) {
             LOG("[hang] no frame presented for %.0f s (frame %llu): guest threads\n", secs, (unsigned long long)last);
             dump_threads();
+            log_gpu_progress();
             dumped = true;
+            next_note = 3 * secs > 30 ? 3 * secs : 30;
+        } else if (dumped && gone >= next_note) {
+            // a freeze that goes on: noted at 30, 60, 120 s... - how long the game stayed frozen before it was closed or
+            // died (issue #4's log just stopped), and whether the stuck threads moved
+            LOG("[hang] still no frame after %.0f s (frame %llu): the threads not waiting\n", gone, (unsigned long long)last);
+            dump_threads_(true);
+            log_gpu_progress();
+            next_note *= 2;
         }
     }
     return NULL;

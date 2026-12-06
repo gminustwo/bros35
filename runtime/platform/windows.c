@@ -405,6 +405,70 @@ void plat_print_backtrace(void) {
     }
 }
 
+void plat_frame_text(uint64_t pc, char *out, size_t cap) {
+    uint64_t off = 0;
+    const char *s = rt_host_fn_name(pc, &off);  // (a game function: bros35game.dll, named f_<guest address>)
+    if (!s) s = plat_symbol(pc, &off);          // (another DLL: module+offset)
+    if (s) snprintf(out, cap, "%s+%llx", s, (unsigned long long)off);
+    else snprintf(out, cap, "bros35+%llx", (unsigned long long)(pc - (uint64_t)(uintptr_t)GetModuleHandleA(NULL)));
+}
+
+// Another thread's call stack (the freeze watch, issue #4: a frozen game thread's dump showed only the game's own
+// stack, not where in the renderer it sat). The thread is suspended only while its registers and the top of its stack
+// are copied - nothing that takes a lock in between (it may hold the heap's, or the unwinder's) - and the copy is
+// unwound once it runs again, its saved stack pointers moved to the copy. Zeros past the copy end a walk that runs off it.
+#define STACK_COPY (512u << 10)
+#define STACK_SLACK (1u << 20)
+int plat_thread_backtrace(uintptr_t thread, uint64_t *pcs, int max) {
+    static SRWLOCK lock = SRWLOCK_INIT;  // (one copy at a time: the two freeze watches share the buffer)
+    static uint8_t *copy;
+    HANDLE h = (HANDLE)thread;
+    if (!h || max <= 0 || GetThreadId(h) == GetCurrentThreadId()) return 0;
+    AcquireSRWLockExclusive(&lock);
+    if (!copy) copy = VirtualAlloc(NULL, STACK_COPY + STACK_SLACK, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!copy || SuspendThread(h) == (DWORD)-1) {
+        ReleaseSRWLockExclusive(&lock);
+        return 0;
+    }
+    static CONTEXT ctx __attribute__((aligned(16)));
+    memset(&ctx, 0, sizeof ctx);
+    ctx.ContextFlags = CONTEXT_FULL;
+    uint64_t sp = 0, len = 0;
+    MEMORY_BASIC_INFORMATION mi;
+    if (GetThreadContext(h, &ctx) && VirtualQuery((void *)(uintptr_t)(sp = ctx.Rsp), &mi, sizeof mi) &&
+        mi.State == MEM_COMMIT && (mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))) {
+        uint64_t top = (uint64_t)(uintptr_t)mi.BaseAddress + mi.RegionSize;
+        len = (top - sp > STACK_COPY ? STACK_COPY : top - sp) & ~7ull;
+        memcpy(copy, (void *)(uintptr_t)sp, len);
+    }
+    ResumeThread(h);
+    int n = 0;
+    if (len) {
+        memset(copy + len, 0, STACK_COPY + STACK_SLACK - len);
+        uint64_t lo = (uint64_t)(uintptr_t)copy, hi = lo + len, delta = lo - sp;
+        for (uint64_t *p = (uint64_t *)copy; p < (uint64_t *)(copy + len); p++)
+            if (*p >= sp && *p < sp + len) *p += delta;
+        for (DWORD64 *r = &ctx.Rax; r <= &ctx.R15; r++)  // (Rax..R15 in order, Rsp and Rbp among them)
+            if (*r >= sp && *r < sp + len) *r += delta;
+        while (n < max && ctx.Rip) {
+            pcs[n++] = ctx.Rip;
+            if (ctx.Rsp < lo || ctx.Rsp + 8 > hi) break;
+            DWORD64 base = 0;
+            PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(ctx.Rip, &base, NULL);
+            if (!f) {  // (a leaf function: its return address on top)
+                ctx.Rip = *(DWORD64 *)(uintptr_t)ctx.Rsp;
+                ctx.Rsp += 8;
+                continue;
+            }
+            void *handler_data = NULL;
+            DWORD64 frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, f, &ctx, &handler_data, &frame, NULL);
+        }
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return n;
+}
+
 static LONG WINAPI unhandled_filter(EXCEPTION_POINTERS *ep) {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
     uint64_t fa = er->NumberParameters >= 2 ? er->ExceptionInformation[1] : 0;

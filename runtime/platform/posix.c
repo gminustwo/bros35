@@ -96,6 +96,111 @@ const char *plat_symbol(uint64_t pc, uint64_t *offset) {
     return di.dli_sname;
 }
 
+const char *rt_host_fn_name(uint64_t pc, uint64_t *offset);  // runtime/dispatch.c
+
+// (static runtime functions come out as the nearest exported symbol: the module offset is for addr2line)
+void plat_frame_text(uint64_t pc, char *out, size_t cap) {
+    Dl_info di = {0};
+    bool have = dladdr((void *)(uintptr_t)pc, &di) != 0;
+    const char *mod = have && di.dli_fname ? di.dli_fname : "?";
+    if (strrchr(mod, '/')) mod = strrchr(mod, '/') + 1;
+    uint64_t moff = have ? pc - (uint64_t)(uintptr_t)di.dli_fbase : pc, off = 0;
+    const char *s = rt_host_fn_name(pc, &off);
+    if (!s && have && di.dli_sname) s = di.dli_sname, off = pc - (uint64_t)(uintptr_t)di.dli_saddr;
+    if (s) snprintf(out, cap, "%s+%llx (%s+%llx)", s, (unsigned long long)off, mod, (unsigned long long)moff);
+    else snprintf(out, cap, "%s+%llx", mod, (unsigned long long)moff);
+}
+
+// Another thread's call stack (the freeze watch, issue #4): a signal makes the thread take its own backtrace, which the
+// watch waits a moment for (a thread that doesn't take the signal by then: no stack). The interrupted instruction comes
+// first, from the signal's context, then the frames past the handler and the signal trampoline.
+#ifdef __ANDROID__
+#include <unwind.h>  // (bionic's backtrace() is API 33+)
+typedef struct { void **bt; int n, max; } BtState;
+static _Unwind_Reason_Code bt_one(struct _Unwind_Context *ctx, void *arg) {
+    BtState *s = arg;
+    uintptr_t pc = _Unwind_GetIP(ctx);
+    if (pc && s->n < s->max) s->bt[s->n++] = (void *)pc;
+    return s->n < s->max ? _URC_NO_REASON : _URC_END_OF_STACK;
+}
+static int bt_capture(void **bt, int max) {
+    BtState s = {bt, 0, max};
+    _Unwind_Backtrace(bt_one, &s);
+    return s.n;
+}
+#else
+#include <execinfo.h>
+#define bt_capture backtrace
+#endif
+#include <errno.h>
+#include <pthread.h>
+#include <sys/ucontext.h>
+
+#define BT_SIG SIGUSR2
+#define BT_MAX 64
+static void *bt_frames[BT_MAX];
+static uint64_t bt_pc;
+static int bt_count = -1;
+
+static void bt_handler(int sig, siginfo_t *si, void *ctx) {
+    (void)sig, (void)si;
+    int e = errno;
+    ucontext_t *uc = ctx;
+#if defined(__APPLE__) && defined(__aarch64__)
+    bt_pc = uc->uc_mcontext->__ss.__pc;
+#elif defined(__APPLE__)
+    bt_pc = uc->uc_mcontext->__ss.__rip;
+#elif defined(__aarch64__)
+    bt_pc = uc->uc_mcontext.pc;
+#else
+    bt_pc = (uint64_t)uc->uc_mcontext.gregs[REG_RIP];
+#endif
+    int n = bt_capture(bt_frames, BT_MAX);
+    __atomic_store_n(&bt_count, n, __ATOMIC_RELEASE);
+    errno = e;
+}
+
+int plat_thread_backtrace(uintptr_t thread, uint64_t *pcs, int max) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // (one at a time: the two freeze watches)
+    static bool installed;
+    pthread_t th = (pthread_t)thread;
+    if (max <= 0 || pthread_equal(th, pthread_self())) return 0;
+    pthread_mutex_lock(&lock);
+    if (!installed) {
+        void *warm[2];
+        bt_capture(warm, 2);  // (the first backtrace loads the unwinder: not in a signal handler)
+        struct sigaction sa = {0};
+        sa.sa_sigaction = bt_handler;
+        sa.sa_flags = SA_SIGINFO | SA_RESTART;  // (the thread's own stack: macOS's backtrace stops at an alternate one)
+        sigemptyset(&sa.sa_mask);
+        sigaction(BT_SIG, &sa, NULL);
+        installed = true;
+    }
+    bt_pc = 0;
+    __atomic_store_n(&bt_count, -1, __ATOMIC_RELEASE);
+    int n = 0;
+    if (pthread_kill(th, BT_SIG) == 0) {
+        uint64_t t0 = plat_now_ns();
+        while (__atomic_load_n(&bt_count, __ATOMIC_ACQUIRE) < 0 && plat_now_ns() - t0 < 250000000ull) usleep(1000);
+        int got = __atomic_load_n(&bt_count, __ATOMIC_ACQUIRE), from = -1;
+        // past the handler and the trampoline: an unwinder (glibc, Android) goes on through the signal frame to the
+        // interrupted instruction itself (glibc's __restore_rt has no exported name); macOS's frame-pointer walk
+        // goes from _sigtramp to the interrupted function's caller
+        for (int i = 1; i < got && i < 6 && from < 0; i++)
+            if ((uint64_t)(uintptr_t)bt_frames[i] == bt_pc) from = i + 1;
+        for (int i = 1; i < got && i < 4 && from < 0; i++) {
+            Dl_info di;
+            if (dladdr(bt_frames[i], &di) && di.dli_sname && (strstr(di.dli_sname, "sigtramp") || strstr(di.dli_sname, "restore_rt")))
+                from = i + 1;
+        }
+        if (from < 0) from = 1;
+        if (got > 0 && bt_pc) pcs[n++] = bt_pc;
+        for (int i = from; i < got && n < max; i++) pcs[n++] = (uint64_t)(uintptr_t)bt_frames[i];
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
 // ---- child processes
 extern char **environ;
 
