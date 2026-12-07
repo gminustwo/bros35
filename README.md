@@ -104,6 +104,8 @@ Discord or anywhere else - with its **Bug report** or **Feature request** form. 
   on your computer also use the runs a bros35 server keeps (fetched every few hours), so the bots move from your very
   first battle. Until any runs exist, the bots stand at the start of their courses and play by real players' habits:
   how often they sent enemies and which.
+- **Your course:** a battle with only you and bots usually starts on the course you picked (4 times in 5, when there
+  are runs of it for the bots to replay); the rest of the time, on one the server picks.
 - **Your runs help the bots everywhere:** each run you play against bots on your computer (10 seconds or more) is sent
   to the bros35 server set in Settings > Gameplay > Online, which keeps it for its bots and for other players' bot
   battles. A run is only the battle's courses and your button presses and match moves (enemies sent, targets, items,

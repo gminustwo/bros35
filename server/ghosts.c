@@ -431,7 +431,7 @@ void ghosts_init(void) {  // (runs left half-written when the server - or the ga
 }
 
 // ---------------------------------------------------------------- a match's replays
-GhostPlan *ghosts_prepare(int bots) {
+GhostPlan *ghosts_prepare(int bots, int own) {
     if (g_cfg.before_plan) g_cfg.before_plan();  // (a game's own server: a server's runs on their way may come first)
     habits_init();
     if ((!g_cfg.ghost_dir[0] && !g_cfg.shared_dir[0]) || bots <= 0) return NULL;
@@ -463,10 +463,14 @@ GhostPlan *ghosts_prepare(int bots) {
     if (!total)
         for (int c = 0; c < 32; c++)
             if (count[c]) w[c] = 1, total++;
+    // (or the one a player alone with bots picked, when it's one of those: bots.c handshake_thread)
     GhostPlan *gp = calloc(1, sizeof *gp);
+    bool own_ok = own >= 0 && own < 32 && w[own];
     int r = (int)(rnd() % (uint32_t)total);
-    for (int c = 0; c < 32; c++)
-        if (w[c] && (r -= w[c]) < 0) { gp->first = c; break; }
+    if (own_ok) gp->first = own;
+    else
+        for (int c = 0; c < 32; c++)
+            if (w[c] && (r -= w[c]) < 0) { gp->first = c; break; }
     // its runs, up to 12: the 8 longest, then others at random
     int idx[512], ni = 0;
     for (int i = 0; i < n && ni < 512; i++)
@@ -490,10 +494,15 @@ GhostPlan *ghosts_prepare(int bots) {
         gp->shared += all[idx[k]].shared;
         gp->g[gp->n++] = g;
     }
+    char why[80] = "";
+    if (own_ok) snprintf(why, sizeof why, "; its player picked it");
+    else if (own >= 0 && own < 32)
+        snprintf(why, sizeof why, "; its player picked %d-%d, which has no runs %s", own / 4 + 1, own % 4 + 1,
+                 count[own] ? "that last 30 s" : "yet");
     LOG("[ghosts] %d recorded runs of %d courses (%d from a bros35 server; %d more break at once when replayed; %d "
         "without their start, counted as far as seen to hold); this match starts on %d-%d, which has %d (the longest "
-        "holds ~%ld s)\n", n, courses, shared, broken, unsure, gp->first / 4 + 1, gp->first % 4 + 1, ni,
-        lead_size / 130);
+        "holds ~%ld s)%s\n", n, courses, shared, broken, unsure, gp->first / 4 + 1, gp->first % 4 + 1, ni,
+        lead_size / 130, why);
     free(all);
     if (!gp->n) free(gp), gp = NULL;
     return gp;

@@ -132,7 +132,9 @@ bool bots_player_in(const Match *m, int id);           // (a real player still p
 // ghosts.c: recorded runs. Players' runs are kept (g_cfg.ghost_dir) and bots replay them in later matches.
 typedef struct GhostPlan GhostPlan;
 void ghosts_init(void);                       // (srv_start: runs a stopped server left half-written go)
-GhostPlan *ghosts_prepare(int bots);          // (no lock) a course and the runs made on it, for a match (NULL: none)
+// (no lock) a course and the runs made on it, for a match (NULL: none); own: the course its player picked, the one
+// to start on if the bots have runs of it (-1: any)
+GhostPlan *ghosts_prepare(int bots, int own);
 void ghosts_apply(Match *m, GhostPlan *gp);   // the bots' courses rolled: the match starts on the plan's course and
                                               // its runs go to bots (gp: freed)
 void ghosts_go(Match *m, uint64_t go);        // "GO!": the replays start, the players' runs are recorded
