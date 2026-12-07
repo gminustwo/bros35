@@ -25,6 +25,7 @@ On Google Cloud, in a Docker container: `server/cloud/DEPLOY.md`.
 | `--max-players N` | 34 | real players in one match (1 to 34; the 35th place is the server's own) |
 | `--ghosts DIR` | `ghosts/` next to the program | where the players' recorded runs and their habits (`habits.txt`) are kept |
 | `--no-ghosts` | | no recorded runs: the bots wait at the start of their courses |
+| `--own-course P` | 80 | how often a player alone with bots starts on the course they picked, in percent (when the bots have runs of it; else the server picks) |
 | `--no-log-files` | | log to the console only, not `logs/` (under systemd, the journal keeps it) |
 | `--selftest` | | checks the built-in cryptography against published test vectors |
 
@@ -141,6 +142,10 @@ matchmaking, then eagle (WebSocket, bit-packed packets) for the match. The serve
   stood still, so players saw the bots move in one match and not in the next). The match starts on a course at random:
   any course with a run that lasts (30 s or more), each as likely - so every bot has a run to replay (none: any
   course with runs). Its courses are its longest run's, so that run holds all the way.
+  **A player alone with bots mostly starts on the course they picked** (since 2026-12-06): in 80% of those matches
+  (`--own-course`) the server asks for that course as player 0 when it's one of those courses (with no runs at all,
+  always). A match starts on player 0's pick, and player 0 is the server's, so before this a match never started on
+  the player's own. Matches of several real players still start on a course the server picks.
   Up to 12 of its runs each play once as they were (the 8 longest, then others), and the other bots replay copies of
   the ones that last (30 s or more, and 40% of the longest), likelier the longer. A copy is the same run frame for
   frame, started 0.25 - 4 s later in time: a game plays another player's course only as that player's input comes in,

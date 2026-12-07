@@ -94,13 +94,28 @@ static void assign_bots(Match *m) {
 static void *handshake_thread(void *arg) {
     Match *m = arg;
     pthread_mutex_lock(&m->lk);
-    int bots = 0;
-    for (int id = 0; id < 35; id++) bots += !m->is_human[id];
+    int bots = 0, human = -1;
+    for (int id = 0; id < 35; id++) {
+        bots += !m->is_human[id];
+        if (m->is_human[id]) human = id;
+    }
+    // A player alone with bots mostly starts on the course they picked: the match's first course is player 0's, the
+    // server's, which asks for theirs. (Until 2026-12-06 it never did: every match started on a course the server
+    // chose, whatever the player picked.) The rest of the time, or when there are no runs of their course for the
+    // bots to replay, the server picks one (ghosts_prepare).
+    int own = -1;
+    if (bots == 34 && !m->no_bots && m->p[human].level >= 0 && m->p[human].level < 32 && chance(g_cfg.own_course))
+        own = m->p[human].level;
     pthread_mutex_unlock(&m->lk);
     // (the runs on disk: read without the match's lock; real players only - nothing replayed)
-    GhostPlan *gp = g_cfg.bots_idle || m->no_bots ? NULL : ghosts_prepare(bots);
+    GhostPlan *gp = g_cfg.bots_idle || m->no_bots ? NULL : ghosts_prepare(bots, own);
     pthread_mutex_lock(&m->lk);
     assign_bots(m);
+    // (no runs to replay at all: the bots wait at the start of any course, so theirs it is - a test's course0 aside)
+    if (!gp && own >= 0 && g_cfg.course0 < 0) {
+        m->p[0].level = own;
+        LOG("[match %u] it starts on %d-%d, the course its player picked\n", m->gid, own / 4 + 1, own % 4 + 1);
+    }
     ghosts_apply(m, gp);
     char list[35 * 5 + 1] = "";
     for (int i = 0; i < 35; i++)

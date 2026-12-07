@@ -12,6 +12,8 @@ static void usage(void) {
            "  --ghosts DIR      where the players' recorded runs are kept, which bots replay (default: ghosts/\n"
            "                    next to this program)\n"
            "  --no-ghosts       no recorded runs: bots wait at the start of their courses\n"
+           "  --own-course P    how often a player alone with bots starts on the course they picked, in percent\n"
+           "                    (default 80; only when there are runs of it for the bots; else the server picks)\n"
            "  --no-log-files    log to the console only, not logs/ (under systemd: the journal keeps it)\n"
            "  --selftest        check the built-in cryptography and exit\n"
            "  --version         print the version and exit\n\n"
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--max-players")) g_cfg.max_players = arg_int(argc, argv, &i, 1, MAX_PLAYERS);
         else if (!strcmp(a, "--ghosts") && i + 1 < argc) snprintf(g_cfg.ghost_dir, sizeof g_cfg.ghost_dir, "%s", argv[++i]);
         else if (!strcmp(a, "--no-ghosts")) ghosts = false;
+        else if (!strcmp(a, "--own-course")) g_cfg.own_course = arg_int(argc, argv, &i, 0, 100);
         else if (!strcmp(a, "--no-log-files")) log_files = false;
         // (tests)
         else if (!strcmp(a, "--bots-fast")) g_cfg.bots_fast = true;

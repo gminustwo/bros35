@@ -21,6 +21,8 @@ typedef struct {
                            // (habits.txt) - empty: none recorded or replayed
     int ghost_percent;     // (test) how often a match starts on a course there are runs of (-1: always, when any are)
     int enemies;           // the bots' enemies, in percent of their usual rate (0: none)
+    int own_course;        // how often a match of one real player and bots starts on the course that player picked, in
+                           // percent (when there are runs of it for the bots to replay; else on one the server picks)
     bool bots_fast;        // (test) the bots all go out within half a minute
     bool bots_idle;        // (test) the bots only stand in: no knockouts, no enemies, no replays
     bool credit_all;       // (test) every bot's knockout is a player's

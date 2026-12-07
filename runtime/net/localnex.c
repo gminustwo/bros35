@@ -377,7 +377,8 @@ static int env_int(const char *name, int dflt) {
 // One player (this game) a match, no wait for others; the player's runs kept in <data folder>/ghosts for the bots to
 // replay. (tests: LARECOMP_BOTS_FAST=1 - the bots all go out within half a minute; LARECOMP_BOTS_ENEMIES=<percent> -
 // their enemy rate, 0 none; LARECOMP_BOTS_CREDIT=1 - every knockout the player's; LARECOMP_BOTS_SEED=<n> - the same
-// dice; LARECOMP_BOTS_COURSE0=<world * 4 + stage - 5> - the match's first course; LARECOMP_GHOSTS=0 - no recorded
+// dice; LARECOMP_BOTS_COURSE0=<world * 4 + stage - 5> - the match's first course; LARECOMP_BOTS_OWN_COURSE=<percent>
+// - how often it is the course the player picked (default 80); LARECOMP_GHOSTS=0 - no recorded
 // runs; LARECOMP_GHOST_DIR=<folder> - the runs there, used every match. Scripted test runs, LARECOMP_INPUT, neither
 // read nor write the player's own runs.)
 static bool g_started;
@@ -397,6 +398,7 @@ static void start_once(void) {
     const char *seed = getenv("LARECOMP_BOTS_SEED");
     if (seed && *seed) c->seed = strtoull(seed, NULL, 0);
     if (getenv("LARECOMP_BOTS_COURSE0")) c->course0 = env_int("LARECOMP_BOTS_COURSE0", 0) & 31;
+    c->own_course = env_int("LARECOMP_BOTS_OWN_COURSE", c->own_course);
     const char *gd = getenv("LARECOMP_GHOST_DIR"), *off = getenv("LARECOMP_GHOSTS");
     bool scripted = getenv("LARECOMP_INPUT") != NULL, ghosts = !(off && !atoi(off));
     c->ghost_dir[0] = 0;

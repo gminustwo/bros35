@@ -3,7 +3,7 @@
 #include "match.h"
 
 SrvConfig g_cfg = {.port = 42400, .lobby_wait_s = 20, .max_players = MAX_PLAYERS, .ghost_percent = -1, .enemies = 100,
-                   .course0 = -1};
+                   .own_course = 80, .course0 = -1};
 
 #define CONN_MAX 1024  // (connections at once: past this, new ones are turned away)
 // (from one address: a game keeps three - its login, its matchmaking connection, the relay - so this is a household
@@ -147,8 +147,10 @@ bool srv_start(void) {
     g_cfg.port = port, g_cfg.relay_port = relay;
     LOG("[server] bros35-server %s: the game server on TCP port %d, the relay on %d%s%s\n", SRV_VERSION, port, relay,
         g_cfg.bind[0] ? ", on " : "", g_cfg.bind);
-    LOG("[server] lobbies wait %d s; up to %d player(s) a match; recorded runs: %s (players' habits: %d runs)%s%s%s\n",
-        g_cfg.lobby_wait_s, g_cfg.max_players, g_cfg.ghost_dir[0] ? "on" : "off", habits_count(), g_cfg.bots_fast ? "; (test) fast bots" : "",
+    LOG("[server] lobbies wait %d s; up to %d player(s) a match; recorded runs: %s (players' habits: %d runs); a player "
+        "alone with bots starts on the course they picked %d%% of the time%s%s%s\n",
+        g_cfg.lobby_wait_s, g_cfg.max_players, g_cfg.ghost_dir[0] ? "on" : "off", habits_count(), g_cfg.own_course,
+        g_cfg.bots_fast ? "; (test) fast bots" : "",
         g_cfg.bots_idle ? "; (test) idle bots" : "", g_cfg.seed ? "; (test) seeded dice" : "");
     lobby_start();
     return true;
