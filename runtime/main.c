@@ -13,6 +13,7 @@
 #include "launcher_cli.h"
 #include "log.h"
 #include <signal.h>
+#include "savesync.h"
 #include "settings.h"
 #include "hle.h"
 #include "kernel.h"
@@ -265,6 +266,7 @@ int main(int argc, char **argv) {
         setvbuf(stderr, NULL, _IONBF, 0);
         return prime_prepare(options.game);
     }
+    savesync_start();  // (save_server.json in the data root: the save is checked with the player's save server)
     if (options.play && !prime_game_ready(root)) skip_launcher = false;
     {   // (known from here: the start screen reads game files too - the shader list, runtime/nvn/vulkan/exec.c)
         char romfs[1024];
@@ -276,9 +278,11 @@ int main(int argc, char **argv) {
             extern void launcher_run(const char *root);
             launcher_run(root);
         }
+        recomp_saves_before_boot();  // (save sync: its check with the server is done before the game reads the save)
         boot(root);
         int kind = ui_run();  // window and input on the main thread; returns when a reboot is requested
         teardown();
+        recomp_saves_resume();  // (the next boot is checked again: this session's save goes up, a newer one comes down)
         title = kind == RT_REBOOT_TITLE;
     }
 }
