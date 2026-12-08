@@ -15,6 +15,9 @@ save/
 /bros35.ini
 /bros35-player.id
 /larecomp.ini
+# save sync (runtime/savesync.h): this device's token for the save server, and what it last synced
+save_server.json
+/save-sync/
 # the Nextendo Network sign-in (runtime/net/nextendo.c) and its certificate authority
 /nextendo.dat
 /nextendo_ca.pem
