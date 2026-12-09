@@ -62,6 +62,8 @@ static const uint8_t BUILD_ID[8] = {0xef, 0x1e, 0x5e, 0xa4, 0x17, 0x1b, 0x94, 0x
 #define LARECOMP_VERSION "v1.0.3"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
+// The start screen's BUY ME A COFFEE: the page where players can support the project (the README's badge)
+#define SUPPORT_URL "https://buymeacoffee.com/rengar"
 
 // "Alpha 1" / "Beta 2" / "Version 1.0.0"
 static std::string tag_label(const std::string &t) {
@@ -1664,18 +1666,15 @@ extern "C" void launcher_run(const char *root) {
             if (page == MAIN) {
                 // (waiting for the shaders or an update: the panel in front has the input)
                 ImGui::BeginDisabled(wait_shaders || updating);
-                {  // the four items close together, the block anchored where QUIT always was (the gap to the status
-                   // line stays; a fifth - UPDATE with SET UP GAME FILES, or CHOOSE A SAVE - above them)
+                {  // PLAY, SETTINGS, BUY ME A COFFEE and QUIT close together, QUIT where it always was; the block's top
+                   // stays under the title, so CHOOSE A SAVE, UPDATE and SET UP GAME FILES, when shown, each take QUIT
+                   // a step lower (all three still clear the bricks and the status line on them)
                     ImGui::PushFont(g_font_menu);
                     float h = ImGui::CalcTextSize("A").y, sp = ImGui::GetStyle().ItemSpacing.y;
                     ImGui::PopFont();
                     auto pitch = [&](float gap) { return h + 6 + gap * h + (gap >= 0 ? 2 : 1) * sp; };
                     g_menu_gap = 0.42f;
-                    int above = upd_s == UPD_AVAILABLE && (!status.empty() || busy) ? 4 : 3;
-                    if (sync_item)  // (PLAY, CHOOSE A SAVE, the others before QUIT)
-                        above = std::max(above, 3 + (upd_s == UPD_AVAILABLE || (upd_s == UPD_FAILED && upd.tag[0])) +
-                                                    (!status.empty() || busy));
-                    ImGui::SetCursorPosY(285 * s + 3 * pitch(0.35f) - above * pitch(g_menu_gap));
+                    ImGui::SetCursorPosY(285 * s + 3 * pitch(0.35f) - 3 * pitch(g_menu_gap));
                 }
                 bool hov = false;
                 ImGui::SetCursorPosX(x0);
@@ -1734,6 +1733,11 @@ extern "C" void launcher_run(const char *root) {
                     ImGui::SetCursorPosX(x0);
                     if (g_refocus == SETUP) ImGui::SetKeyboardFocusHere(), g_refocus = MAIN;
                     if (menu_item("SET UP GAME FILES", !busy)) page = SETUP;
+                }
+                ImGui::SetCursorPosX(x0);
+                if (menu_item("BUY ME A COFFEE", true)) {  // (supporting the project, as the README's badge links it)
+                    fprintf(stderr, "[launcher] opening Buy Me a Coffee\n");
+                    SDL_OpenURL(SUPPORT_URL);
                 }
                 ImGui::SetCursorPosX(x0);
                 if (menu_item("QUIT", true)) exit(0);
