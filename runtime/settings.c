@@ -29,6 +29,7 @@ Settings g_settings = {
     .rumble_strength = 1.0f,
     .hd_rumble = true,
     .check_updates = true,
+    .setup_all_cores = true,
     .player_name = "Player",
     .online_server = ONLINE_SERVER_DEFAULT,
     .bot_matches = BOTS_AUTO,
@@ -344,6 +345,7 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "menu_tip_seen")) g_settings.menu_tip_seen = atoi(val) != 0, tip_key = true;
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
+        else if (!strcmp(key, "setup_all_cores")) g_settings.setup_all_cores = atoi(val) != 0;
         // ("enemies": the Enemies setting, gone 2026-11-27 - an old line is dropped at the next save)
         // (nextendo_app_id: Nextendo Network's, gone 2026-11-27 - an older file's is passed over)
         else if (!strcmp(key, "bot_matches"))
@@ -454,6 +456,7 @@ static void write_settings(void *o) {
                                                      ? g_settings.language : LANG_AUTO]);
     put(o, "menu_tip_seen = %d\n", g_settings.menu_tip_seen);
     put(o, "check_updates = %d\n", g_settings.check_updates);
+    put(o, "setup_all_cores = %d\n", g_settings.setup_all_cores);
     put(o, "player_name = %s\n", g_settings.player_name);
     put(o, "online_server = %s\n", g_settings.online_server);
     put(o, "bot_matches = %s\n", g_settings.bot_matches == BOTS_ALWAYS ? "always" :
