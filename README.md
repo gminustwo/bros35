@@ -169,7 +169,9 @@ Discord or anywhere else - with its **Bug report** or **Feature request** form. 
    somewhere you can write to (Documents or a games folder - not Program Files).
 2. Run `bros35.exe`. On the start screen, choose your **game files folder** (the one holding `exefs` and `romfs`) or
    your **.nup package**, then **Set up**. It copies what it needs and recompiles the game on your PC: once, and it
-   takes several minutes.
+   takes a few minutes or less. **Use all processor cores**, above **Set up** (on by default), recompiles on every
+   core of your CPU. If setup fails, or your PC freezes or restarts during it, turn it off: setup then uses half of the
+   cores, which takes longer but is easier on the processor. It's also in Settings > Prelaunch.
 3. Press **Play**.
 
 ### macOS (Apple Silicon)

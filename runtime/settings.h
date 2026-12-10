@@ -169,6 +169,8 @@ typedef struct {
     int gc_prev_scheme;  // the game's control scheme before the GameCube layout made it Classic (-1: none to restore)
     bool menu_tip_seen;  // the start screen's one-time "how to open the menu" note was shown (first PLAY ever)
     bool check_updates;  // the start screen asks GitHub for a newer release (runtime/update.c; Settings > Prelaunch)
+    bool setup_all_cores;  // setup compiles the game code on every processor core (on by default); off: half of them,
+                           // slower but easier on CPUs that fail under full load (launcher.mm build_game_code)
     char online_server[128];  // host[:port] of the bros35 server (bros35-server, docs/server.md) 35-Player Battle plays
                               // on (runtime/net/online.h); ONLINE_SERVER_DEFAULT unless changed. Empty: a match
                               // against 34 bots on this computer (runtime/net/localnex.c)
