@@ -12,8 +12,9 @@ Nintendo shut the game's servers down on March 31, 2021. bros35 brings **35-Play
 on a bros35 server, against 34 bots on your own computer, or both, and **Course Practice** works offline with every
 course open.
 
-Chat and news: the project's Discord server, https://discord.gg/RYY2vqNapH (bug reports and feature requests go on
-[Issues](https://github.com/gminustwo/bros35/issues), below).
+Chat and news: the project's Discord server, https://discord.gg/RYY2vqNapH (bug reports go on
+[Issues](https://github.com/gminustwo/bros35/issues), below, and feature requests on
+[Discussions](https://github.com/gminustwo/bros35/discussions/categories/feature-requests)).
 
 > **No game files are included.** You need your own copy of Super Mario Bros. 35 for Nintendo Switch, version 1.0.2.
 
@@ -64,8 +65,10 @@ lobby; **Always** never waits - its battles against bots start at once.
 
 ## Reporting a problem
 
-Please report bugs and request features on the [Issues tab](https://github.com/gminustwo/bros35/issues) - not on
-Discord or anywhere else - with its **Bug report** or **Feature request** form. The bug report form asks for:
+Please report bugs on the [Issues tab](https://github.com/gminustwo/bros35/issues) - not on Discord or anywhere else -
+with its **Bug report** form, and request features on
+[Discussions > Feature Requests](https://github.com/gminustwo/bros35/discussions/categories/feature-requests), where
+others can upvote them (if someone asked already, upvote theirs). The bug report form asks for:
 
 - **The log from the play session where the problem happened.** Each start of bros35 writes a new log in its `logs`
   folder, named by the date and time it started (`bros35_2026-11-28_19-30-05.log`), and keeps the newest 10: attach
