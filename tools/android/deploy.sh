@@ -49,7 +49,7 @@ echo "game code library: $LIB"
 if [ -z "$NOGAME" ]; then
     [ -n "$GAME" ] && [ -f "$GAME/exefs/main" ] && [ -d "$GAME/romfs" ] ||
         { echo "no game files (a folder holding exefs and romfs): give its path"; exit 1; }
-    echo "copying the game files from $GAME (the first time: ~7 GB, several minutes)"
+    echo "copying the game files from $GAME (the first time: about 0.4 GB)"
     "$ADB" push --sync "$GAME/exefs" "$ROOT/extracted/" | tail -1
     "$ADB" push --sync "$GAME/romfs" "$ROOT/extracted/" | tail -1
 fi
