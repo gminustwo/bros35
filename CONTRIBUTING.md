@@ -14,19 +14,12 @@ Pull requests that include Nintendo files can't be merged. Screenshots and short
 
 ### Bug reporting; Feature requests
 
-Please report bugs and request features on the [Issues tabs](https://github.com/gminustwo/primerecomp/issues). For a bug, these help the most:
+Please report bugs with the **Bug report** form on [Issues](https://github.com/gminustwo/bros35/issues/new/choose).
+A bug report needs the log of the play session where the problem happened: [Reporting a problem](README.md#reporting-a-problem)
+says where it is and what else helps.
 
-- **Screenshots, a GIF or a short video** of the problem
-- **The details:** what happened, what you were doing and where in the game, and your system (Windows, macOS, Linux or
-  Steam Deck; CPU and GPU, or your Mac's model)
-- **A copy of your save file:** zip up the `save` folder (Windows: in the PrimeRecomp folder; macOS:
-  `~/Library/Application Support/io.github.primerecomp/save`; Linux and Steam Deck: `~/.local/share/primerecomp/save`)
-- `primerecomp.log`, if you can, from the folder that holds `save`. It always holds the latest run, and
-  `primerecomp.previous.log` the run before. It notes your settings and what you change, each room you enter and
-  your items there, so it says where you were when something went wrong (nothing leaves your PC unless you send it).
-
-For a graphics problem, you can also press **F9** at the spot: it saves a capture of that frame in
-`build/f9_<frame>/` in that same folder (zip it up). **F8** notes your position in `positions.txt`.
+Request features on [Discussions > Feature Requests](https://github.com/gminustwo/bros35/discussions/new?category=feature-requests),
+where others can upvote them. If someone asked already, upvote theirs instead.
 
 ## Building
 
