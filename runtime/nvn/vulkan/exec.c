@@ -38,7 +38,7 @@ static bool gmem_windowed(void) {
     int v = atomic_load(&on);
     if (v < 0) {
         const char *e = getenv("LARECOMP_VK_GMEM_WINDOW");
-        v = e ? atoi(e) != 0 : GMEM_WINDOW || (g_vk.max_alloc && (g_vk.max_alloc & ~0xFFFFull) < HEAP_MAX);
+        v = e ? atoi(e) != 0 : GMEM_WINDOW || (!g_vk.host_import && !g_vk.dmabuf_import) || (g_vk.max_alloc && (g_vk.max_alloc & ~0xFFFFull) < HEAP_MAX);
         atomic_store(&on, v);
     }
     return v;
@@ -4637,6 +4637,7 @@ static float g_mirror_w;  // mirror mode's composite: its render target width (r
 
 static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
                                  uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii) {
+    Range snapshot = {0};
     VkDescriptorSet ds = vk_alloc_set(layout);
     VkWriteDescriptorSet w[MAX_BIND];
     VkDescriptorBufferInfo bi[MAX_BIND];
@@ -4689,6 +4690,16 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
             w[n].pBufferInfo = &bi[n];
         } else if (b->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
             bi[n] = b->binding == GFAST_BUFFER_INDEX ? gfast_info() : b->binding == XFB_BUFFER_INDEX ? xfb_cnt_info() : gmem_info();
+            // Android without heap import: the text vertex shader fetches a 64-byte record per glyph.
+            // Publish just this read-only draw's storage buffer as the global memory window.
+            if (b->binding == 17 && stage == 0 && !gmem_buf && gmem_windowed()) {
+                Range r = st.sbuf[0][0];
+                if (r.addr >= HEAP_BASE && r.size && r.size <= 1024 * 1024 && r.addr - HEAP_BASE <= HEAP_MAX - r.size) {
+                    VkSpan sp = vk_transient_copy((const void *)(uintptr_t)r.addr, r.size, 256);
+                    bi[n] = (VkDescriptorBufferInfo){sp.buf, sp.off, r.size};
+                    snapshot = r;
+                }
+            }
             w[n].pBufferInfo = &bi[n];
         } else {
             continue;  // rscale: written below, once the textures (and their scales) are known
@@ -4706,6 +4717,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
             bi[n] = ubo_span(vk_transient_copy(gmap_tab, sizeof gmap_tab, 256), sizeof gmap_tab);
         } else if (b->binding == GBASE_BUFFER_INDEX) {  // the heap window binding 17 holds (gmem_info, above): where, how big
             uint32_t gb[4] = {(uint32_t)gmem_base, gmem_buf ? (uint32_t)gmem_size : 0, 0, 0};
+            if (snapshot.size) gb[0] = (uint32_t)(snapshot.addr - HEAP_BASE), gb[1] = (uint32_t)snapshot.size;
             bi[n] = ubo_span(vk_transient_copy(gb, sizeof gb, 256), sizeof gb);
         } else if (b->binding == XFB_MAP_INDEX) {  // (transform feedback) the capture's layout: xfb_layout
             bi[n] = ubo_span(vk_transient_copy(xfb_cur, sizeof xfb_cur, 256), sizeof xfb_cur);
