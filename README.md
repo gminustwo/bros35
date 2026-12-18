@@ -118,8 +118,9 @@ others can upvote them (if someone asked already, upvote theirs). The bug report
 - **Coin Ranking** (the main menu's + button, once the game has unlocked it): the weekly ranking of the most coins
   earned in one battle, Monday to Monday, with your place, grade (S to E), the top players and your results graph
   over the last 10 weeks. It's one ranking for everyone on the bros35 server you've set: battles there and battles
-  against bots on your computer both count. Your place is kept by a random ID bros35 makes once,
-  `bros35-player.id` next to `bros35.ini` (it holds no name; deleting it makes you a new player). With the server
+  against bots on your computer both count. Your place is kept by a random ID bros35 makes once per computer,
+  `bros35-player.id` next to `bros35.ini` (it holds no name; deleting it makes you a new player). A game folder
+  copied to another computer makes a new ID there, so two computers never play as one player. With the server
   field blank, the ranking holds only your own results.
 - **Course Practice** offline, with every course open.
 

@@ -9,6 +9,8 @@
 // A game's own server (its bot matches) has no players of its own to rank: it hands every call to the bros35 server
 // set (g_cfg.ranking_call, runtime/net/localnex.c -> POST /ranking), so the ranking is one for everyone, and only
 // answers itself when that can't be reached.
+//
+// The same file keeps which computer each player id from before 2026-12-17 is (o lines: ranking_claim).
 #include "match.h"
 
 #include <time.h>
@@ -42,6 +44,12 @@ static Score *g_scores;
 static int g_nscores, g_capscores;
 static Card *g_cards;
 static int g_ncards, g_capcards;
+typedef struct {
+    uint64_t pid;
+    char computer[17];
+} Owner;  // (an id from before 2026-12-17 and the computer that asked first: ranking_claim)
+static Owner *g_owners;
+static int g_nowners, g_capowners;
 static bool g_loaded;
 static int g_lines;  // (lines in ranking.txt: written again whole past twice the entries)
 
@@ -125,6 +133,7 @@ static void line_card(FILE *f, const Card *c) {
     hex_of(bin, c->bin, c->bin_n);
     fprintf(f, "c %llx %s %s %s\n", (unsigned long long)c->pid, name, mii, bin);
 }
+static void line_owner(FILE *f, const Owner *o) { fprintf(f, "o %llx %s\n", (unsigned long long)o->pid, o->computer); }
 
 static void drop_old(void) {  // (seasons past the ones a game can look back on)
     int32_t keep = ranking_season() - (SEASONS_KEPT - 1);
@@ -141,17 +150,18 @@ static void save_all(void) {  // (the lock held)
     snprintf(tmp, sizeof tmp, "%s.new", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "# bros35 ranking 1: Coin Ranking's scores (s) and name cards (c) - server/ranking.c\n");
+    fprintf(f, "# bros35 ranking 1: Coin Ranking's scores (s), name cards (c) and old ids' computers (o) - server/ranking.c\n");
     for (int i = 0; i < g_ncards; i++) line_card(f, &g_cards[i]);
     for (int i = 0; i < g_nscores; i++) line_score(f, &g_scores[i]);
+    for (int i = 0; i < g_nowners; i++) line_owner(f, &g_owners[i]);
     fclose(f);
     remove(path);
     rename(tmp, path);
-    g_lines = g_ncards + g_nscores;
+    g_lines = g_ncards + g_nscores + g_nowners;
 }
-static void append(const Score *s, const Card *c) {  // (the lock held)
+static void append(const Score *s, const Card *c, const Owner *o) {  // (the lock held)
     if (!g_cfg.ghost_dir[0]) return;
-    if (++g_lines > 2 * (g_ncards + g_nscores) + 64) { save_all(); return; }
+    if (++g_lines > 2 * (g_ncards + g_nscores + g_nowners) + 64) { save_all(); return; }
     char path[800];
     file_path(path, sizeof path);
     make_dir(g_cfg.ghost_dir);
@@ -159,7 +169,22 @@ static void append(const Score *s, const Card *c) {  // (the lock held)
     if (!f) return;
     if (s) line_score(f, s);
     if (c) line_card(f, c);
+    if (o) line_owner(f, o);
     fclose(f);
+}
+static Owner *owner_of(uint64_t pid, bool make) {
+    for (int i = 0; i < g_nowners; i++)
+        if (g_owners[i].pid == pid) return &g_owners[i];
+    if (!make) return NULL;
+    if (g_nowners == g_capowners) {
+        Owner *more = realloc(g_owners, sizeof *g_owners * (size_t)(g_capowners = g_capowners ? g_capowners * 2 : 64));
+        if (!more) return NULL;
+        g_owners = more;
+    }
+    Owner *o = &g_owners[g_nowners++];
+    memset(o, 0, sizeof *o);
+    o->pid = pid;
+    return o;
 }
 
 static void load(void) {  // (the lock held)
@@ -180,6 +205,9 @@ static void load(void) {  // (the lock held)
         if (sscanf(line, "s %u %d %llx %llx %llx %u %lld", &cat, &season, &pid, &uid, &misc, &score, &when) == 7) {
             Score *s = score_of(cat, season, pid, true);
             if (s) s->uid = uid, s->misc = misc, s->score = score, s->when = when;
+        } else if (sscanf(line, "o %llx %16s", &pid, a) == 2) {
+            Owner *o = owner_of(pid, true);
+            if (o) snprintf(o->computer, sizeof o->computer, "%s", a);
         } else if (sscanf(line, "c %llx %199s %1099s %2099s", &pid, a, b, c) == 4) {
             Card *k = card_of(pid, true);
             if (!k) continue;
@@ -192,7 +220,37 @@ static void load(void) {  // (the lock held)
     }
     fclose(f);
     drop_old();
-    LOG("[ranking] %d scores of %d players kept (season %d)\n", g_nscores, g_ncards, ranking_season());
+    LOG("[ranking] %d scores of %d players kept (season %d); %d old ids' computers\n", g_nscores, g_ncards,
+        ranking_season(), g_nowners);
+}
+
+// ---------------------------------------------------------------- whose an old id is
+// A bros35 from before 2026-12-17 made its player's id without saying which computer it was made on, and a game
+// folder copied to another computer took it along: two computers as one player (in one lobby twice, the relay turning
+// one away, one Coin Ranking place). The game now names its computer in its id file; one whose id names none asks
+// here once (POST /player, conn.c), with its computer's stamp (runtime/net/online.c computer_stamp: not the
+// computer's own name). The first computer to ask keeps the id, with its Coin Ranking place; any other is told to
+// make its own. 1: the id is this computer's, 0: another one's.
+int ranking_claim(uint64_t pid, const char *computer, const char *who) {
+    pthread_mutex_lock(&g_lk);
+    load();
+    Owner *o = owner_of(pid, false);
+    int mine = 1;
+    if (!o) {
+        o = owner_of(pid, true);
+        if (o) {
+            snprintf(o->computer, sizeof o->computer, "%s", computer);
+            append(NULL, NULL, o);
+        }
+        LOG("[player] %s: player %llx's id (from an older bros35) is this computer's from now on\n", who,
+            (unsigned long long)pid);
+    } else if (strcmp(o->computer, computer)) {
+        mine = 0;
+        LOG("[player] %s: player %llx's id is another computer's (a copied game folder): its game makes one of its own\n",
+            who, (unsigned long long)pid);
+    } else LOG("[player] %s: player %llx's id is this computer's (asked again)\n", who, (unsigned long long)pid);
+    pthread_mutex_unlock(&g_lk);
+    return mine;
 }
 
 // ---------------------------------------------------------------- reading a call's arguments
@@ -366,7 +424,7 @@ uint32_t ranking_call(uint64_t pid, uint32_t method, const uint8_t *body, size_t
             bool better = s && (!s->when || score > s->score);
             LOG("[ranking] %s: player %llx scores %u in category %u (misc %llx)%s\n", who, (unsigned long long)pid, score,
                 cat, (unsigned long long)misc, better ? ", its best this season" : "");
-            if (better) s->score = score, s->misc = misc, s->uid = pid, s->when = time(NULL), append(s, NULL);
+            if (better) s->score = score, s->misc = misc, s->uid = pid, s->when = time(NULL), append(s, NULL, NULL);
         }
         break;
     }
@@ -395,7 +453,7 @@ uint32_t ranking_call(uint64_t pid, uint32_t method, const uint8_t *body, size_t
         if (c->mii_n) memcpy(c->mii, mii, c->mii_n);
         c->bin_n = bl <= sizeof c->bin ? bl : 0;
         if (c->bin_n) memcpy(c->bin, bin, c->bin_n);
-        append(NULL, c);
+        append(NULL, c, NULL);
         LOG("[ranking] %s: player %llx's name card (%u bytes of data)\n", who, (unsigned long long)pid, bl);
         break;
     }
