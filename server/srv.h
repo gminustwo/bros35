@@ -157,6 +157,8 @@ void nex_notify(NexConn *c, uint64_t source, uint32_t type, uint64_t p1, uint64_
 uint32_t ranking_call(uint64_t pid, uint32_t method, const uint8_t *body, size_t n, Wr *out, const char *who);
 int32_t ranking_season(void);  // (this week's: seasons run Monday to Monday, 00:00 UTC)
 bool ranking_http_allowed(const char *ip);  // (POST /ranking: at most 120 calls a minute from one address)
+// whose a player id from before 2026-12-17 is (POST /player): 1 the computer asking (the first to ask), 0 another
+int ranking_claim(uint64_t pid, const char *computer, const char *who);
 
 // ---------------------------------------------------------------- lobby.c: players waiting for a match
 #define RENDEZVOUS_PID 257049437023956657ull  // (Quazal Rendez-Vous: the sender of the relay hand-off)

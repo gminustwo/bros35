@@ -255,6 +255,26 @@ bool conn_ws_accept(Conn *c, char *path, size_t pn) {
             send(c->s, resp, rl, SEND_FLAGS);
             return false;
         }
+        if (!strncmp(req, "POST /player?", 13) && !header(req, "Sec-WebSocket-Key", key, sizeof key)) {
+            // A bros35 game whose player id names no computer (made before 2026-12-17) asking whose it is
+            // (runtime/net/online.c player_check; ranking.c ranking_claim): "yours" or "another" - answered, then closed
+            char id[40] = "", computer[24] = "", ip[64], resp[200];
+            const char *q = strstr(req, "?id="), *k = strstr(req, "&computer=");
+            if (q) snprintf(id, sizeof id, "%.32s", q + 4);
+            if (k) snprintf(computer, sizeof computer, "%.16s", k + 10);
+            bool ok = pid_of_id(id) && strlen(computer) == 16;
+            for (int i = 0; ok && i < 16; i++) ok = isxdigit((unsigned char)computer[i]) != 0;
+            conn_ip(c, ip, sizeof ip);
+            char *colon = strrchr(ip, ':');
+            if (colon) *colon = 0;
+            const char *ans = ok && ranking_http_allowed(ip) ? ranking_claim(pid_of_id(id), computer, ip) ? "yours"
+                                                                                                         : "another"
+                                                             : "";
+            int rl = snprintf(resp, sizeof resp, "HTTP/1.1 %s\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n"
+                              "Connection: close\r\n\r\n%s", *ans ? "200 OK" : "400 Bad Request", strlen(ans), ans);
+            send(c->s, resp, rl, SEND_FLAGS);
+            return false;
+        }
         if (!strncmp(req, "POST /ranking/", 14) && !header(req, "Sec-WebSocket-Key", key, sizeof key)) {
             // A bros35 game's own server handing on its player's Coin Ranking call (runtime/net/localnex.c): the
             // player is the one its game's secret id names (server.h pid_of_id) - answered, then closed

@@ -274,38 +274,186 @@ bool online_redirect(const char *host, char *ip, size_t n) {
 // the player's login and with its Coin Ranking calls: a bros35 server makes the same account number of it every
 // session (server/server.h pid_of_id), so the player keeps its place in Coin Ranking. It names nobody; deleting the
 // file makes the player someone new.
+//
+// The id is one computer's. A game folder copied to another computer took its id along (seen on the cloud server
+// 2026-12-17: one id from 14 addresses): those computers were one player - in a lobby twice, the relay turning one
+// away, one Coin Ranking place for all. So the file says which computer each id is: line 1 the id (all a bros35
+// from before 2026-12-17 reads), then "computer <stamp> <id>", one line per computer that played from it, with its
+// own id (computer_stamp). A computer the file doesn't name makes an id of its own and adds its line - a folder
+// shared by two systems (Windows and Linux on one PC) keeps one id for each. A file from before then names no
+// computer: whose its id is, the bros35 server set says (player_check: the first computer to ask keeps it).
+static pthread_mutex_t g_id_lk = PTHREAD_MUTEX_INITIALIZER;
 static char g_player_id[33];
+static char g_id_path[1100];
+static bool g_id_used;       // (handed out: this session keeps it)
+static bool g_id_unclaimed;  // (from before 2026-12-17, no computer named: player_check asks the server whose it is)
+
+// Which computer this is, as the id file says it: 8 bytes of the SHA-1 of the system's own name for it (Windows'
+// MachineGuid, macOS's host UUID, Linux's machine-id) with the id - neither can be read back from it, and it stays
+// in that file and the server set. false where there is none (Android: an app's data isn't copied between devices).
+static bool computer_stamp(const char *id, char out[17]) {
+    char sys[128] = "";
+#if defined(_WIN32)
+    DWORD n = sizeof sys;
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ, NULL, sys,
+                     &n) != ERROR_SUCCESS)
+        sys[0] = 0;
+#elif defined(__APPLE__)
+    uuid_t u;
+    struct timespec wait = {1, 0};
+    if (!gethostuuid(u, &wait))
+        for (int i = 0; i < 16; i++) snprintf(sys + 2 * i, 3, "%02x", u[i]);
+#elif !defined(__ANDROID__)
+    static const char *const files[] = {"/etc/machine-id", "/var/lib/dbus/machine-id"};
+    for (int i = 0; i < 2 && !sys[0]; i++) {
+        FILE *f = fopen(files[i], "r");
+        if (!f) continue;
+        if (!fgets(sys, sizeof sys, f)) sys[0] = 0;
+        fclose(f);
+        sys[strcspn(sys, "\r\n")] = 0;
+    }
+#endif
+    if (!sys[0]) return false;
+    extern void sha1(const void *d, size_t n, uint8_t out[20]);  // (server/util.c)
+    char text[200];
+    int tn = snprintf(text, sizeof text, "bros35 computer %s %s", sys, id);
+    uint8_t h[20];
+    sha1(text, (size_t)tn, h);
+    for (int i = 0; i < 8; i++) snprintf(out + 2 * i, 3, "%02x", h[i]);
+    return true;
+}
+
+static void new_id(char id[33]) {
+    extern void rand_bytes(void *out, size_t n);  // (server/util.c: the system's random numbers)
+    uint8_t r[16];
+    rand_bytes(r, sizeof r);
+    for (int i = 0; i < 16; i++) snprintf(id + 2 * i, 3, "%02x", r[i]);
+}
+
+// The id file again, with this computer's line added (id: its id, made from stamp). false: it can't be written.
+static bool id_file_add(const char *first, const char *stamp, const char *id) {
+    char old[4096] = "";
+    size_t n = 0;
+    FILE *f = fopen(g_id_path, "r");
+    if (f) {
+        n = fread(old, 1, sizeof old - 1, f);
+        fclose(f);
+    }
+    old[n] = 0;
+    f = fopen(g_id_path, "w");
+    if (!f) return false;
+    fprintf(f, "%s\n", first);
+    for (char *line = strchr(old, '\n'); line && line[1]; line = strchr(line + 1, '\n'))  // (the computers named)
+        if (!strncmp(line + 1, "computer ", 9)) fprintf(f, "%.*s\n", (int)strcspn(line + 1, "\r\n"), line + 1);
+    fprintf(f, "computer %s %s\n", stamp, id);
+    return fclose(f) == 0;
+}
+
 static void player_id_load(void) {
-    char path[1100] = "bros35-player.id";
+    snprintf(g_id_path, sizeof g_id_path, "bros35-player.id");
     const char *ini = getenv("LARECOMP_SETTINGS");  // (runtime/settings.c: test runs keep their own)
     if (ini && *ini) {
         const char *s = strrchr(ini, '/'), *b = strrchr(ini, '\\');
         if (b > s) s = b;
-        if (s) snprintf(path, sizeof path, "%.*s/bros35-player.id", (int)(s - ini), ini);
+        if (s) snprintf(g_id_path, sizeof g_id_path, "%.*s/bros35-player.id", (int)(s - ini), ini);
     }
-    FILE *f = fopen(path, "r");
-    char id[40] = "";
+    char first[40] = "", id[33] = "", line[128];
+    bool named = false;  // (the file names a computer)
+    FILE *f = fopen(g_id_path, "r");
     if (f) {
-        if (!fgets(id, sizeof id, f)) id[0] = 0;
+        if (fgets(first, sizeof first, f)) first[strcspn(first, "\r\n")] = 0;
+        else first[0] = 0;
+        while (!id[0] && fgets(line, sizeof line, f)) {
+            char stamp[20], its[40], mine[17];
+            if (sscanf(line, "computer %19s %39s", stamp, its) != 2 || !pid_of_id(its)) continue;
+            named = true;
+            if (computer_stamp(its, mine) && !strcmp(mine, stamp)) snprintf(id, sizeof id, "%s", its);
+        }
         fclose(f);
     }
-    id[strcspn(id, "\r\n")] = 0;
-    if (!pid_of_id(id)) {  // (none yet, or not one: a new one)
-        extern void rand_bytes(void *out, size_t n);  // (server/util.c: the system's random numbers)
-        uint8_t r[16];
-        rand_bytes(r, sizeof r);
-        for (int i = 0; i < 16; i++) snprintf(id + 2 * i, 3, "%02x", r[i]);
-        f = fopen(path, "w");
-        if (f) fprintf(f, "%s\n", id), fclose(f);
-        LOG("[net] this player's id for bros35 servers: made (%s)\n", f ? "kept in bros35-player.id" : "not kept: the "
-            "folder can't be written");
+    if (!pid_of_id(first)) first[0] = 0;
+    char stamp[17];
+    if (id[0]) {  // (this computer's own)
+    } else if (first[0] && !named) {
+        // (from before 2026-12-17: kept until the server says it's another computer's - unless this one has no name
+        // for itself, where it stays as it is)
+        snprintf(id, sizeof id, "%s", first);
+        g_id_unclaimed = computer_stamp(id, stamp);
+    } else if (first[0] && !computer_stamp(first, stamp)) {  // (no name for this computer: the file's, as before)
+        snprintf(id, sizeof id, "%s", first);
+    } else {  // (none yet, or other computers' only: one of its own)
+        new_id(id);
+        bool stamped = computer_stamp(id, stamp), kept;
+        if (!first[0]) {
+            f = fopen(g_id_path, "w");
+            kept = f && fprintf(f, "%s\n", id) > 0;
+            if (f) kept &= fclose(f) == 0;
+            if (kept && stamped) kept = id_file_add(id, stamp, id);
+        } else kept = id_file_add(first, stamp, id);
+        LOG("[net] this player's id for bros35 servers: made%s (%s)\n",
+            first[0] ? " for this computer - bros35-player.id came from another one" : "",
+            kept ? "kept in bros35-player.id" : "not kept: the folder can't be written");
     }
     snprintf(g_player_id, sizeof g_player_id, "%s", id);
-    LOG("[net] this player's account on bros35 servers: %llx\n", (unsigned long long)pid_of_id(g_player_id));
+    LOG("[net] this player's account on bros35 servers: %llx%s\n", (unsigned long long)pid_of_id(g_player_id),
+        g_id_unclaimed ? " (an id from before 2026-12-17, no computer named yet)" : "");
 }
-const char *online_player_id(void) {
+static void player_id_once(void) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, player_id_load);
+}
+const char *online_player_id(void) {
+    player_id_once();
+    pthread_mutex_lock(&g_id_lk);
+    g_id_used = true;  // (no change from now on: the login, Coin Ranking and the bot matches' server agree)
+    pthread_mutex_unlock(&g_id_lk);
     return g_player_id[0] ? g_player_id : NULL;
 }
 uint64_t online_player_pid(void) { return pid_of_id(online_player_id()); }
+
+// An id from before 2026-12-17 (no computer named): the bros35 server set says whose it is (POST /player, server/
+// conn.c -> ranking.c ranking_claim) - this computer's: its line is added and the server isn't asked again; another
+// computer's: this one makes its own (used at once if nothing used the old one yet, else from the next start). No
+// answer: asked again at the next start.
+static void *player_check(void *arg) {
+    (void)arg;
+    char id[33], stamp[17], path[128];
+    pthread_mutex_lock(&g_id_lk);
+    snprintf(id, sizeof id, "%s", g_player_id);
+    pthread_mutex_unlock(&g_id_lk);
+    if (!computer_stamp(id, stamp)) return NULL;
+    snprintf(path, sizeof path, "/player?id=%s&computer=%s", id, stamp);
+    size_t len = 0;
+    int status = 0;
+    char *b = online_server_request("POST", path, "", 0, &len, &status, 3000, 5000, 256);
+    if (!b || status != 200 || (strcmp(b, "yours") && strcmp(b, "another"))) {
+        LOG("[net] whose this player's id is: no answer from the bros35 server (%s) - asked again next start\n",
+            !b ? "it can't be reached, or it's from before 2026-12-17 and closes at once" : "it doesn't know");
+        free(b);
+        return NULL;
+    }
+    if (!strcmp(b, "yours")) {
+        bool kept = id_file_add(id, stamp, id);
+        LOG("[net] whose this player's id is: this computer's, says the bros35 server (%s)\n",
+            kept ? "kept in bros35-player.id" : "not kept: the folder can't be written");
+    } else {
+        char mine[33], ms[17];
+        new_id(mine);
+        bool kept = computer_stamp(mine, ms) && id_file_add(id, ms, mine);
+        pthread_mutex_lock(&g_id_lk);
+        bool now = !g_id_used;
+        if (now) snprintf(g_player_id, sizeof g_player_id, "%s", mine);
+        pthread_mutex_unlock(&g_id_lk);
+        LOG("[net] whose this player's id is: another computer's, says the bros35 server (bros35-player.id was copied) - "
+            "this computer's own made (%s), account %llx %s\n", kept ? "kept in bros35-player.id" : "not kept: the "
+            "folder can't be written", (unsigned long long)pid_of_id(mine), now ? "from now on" : "from the next start");
+    }
+    free(b);
+    return NULL;
+}
+void online_player_check_start(void) {
+    player_id_once();
+    if (!g_id_unclaimed || !online_server_set()) return;
+    pthread_t t;
+    if (pthread_create(&t, NULL, player_check, NULL) == 0) pthread_detach(t);
+}

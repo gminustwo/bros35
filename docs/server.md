@@ -45,12 +45,13 @@ Logs: `logs/` next to the program. Each run writes one file, the newest 10 are k
 line per run in `habits.txt` (about 100 bytes), the newest 2000 kept; a server with runs but no `habits.txt` yet makes
 it from its runs at the start.
 
-Besides the game's connections, the game server's port answers five plain HTTP requests, each then closed:
+Besides the game's connections, the game server's port answers six plain HTTP requests, each then closed:
 `GET /status` (how many players wait for a match: a game on Bot matches: Auto asks it before each battle, and plays
 bots on its own computer only when it gets no answer), `GET /runs` (recorded runs for games' own bot
 matches: of each course its 3 longest and its 3 newest, at most 3 MB, made again at most every 5 minutes),
 `GET /habits` (the habits lines), `POST /runs` (a run a game recorded in a bot match on its own computer, kept
-like the runs played here) and `POST /ranking/<method>` (a game's Coin Ranking call, from its bot matches: below). They hold only button presses and numbers: no names, no accounts, no addresses.
+like the runs played here), `POST /ranking/<method>` (a game's Coin Ranking call, from its bot matches: below) and
+`POST /player` (whose an older player id is: below). They hold only button presses and numbers: no names, no accounts, no addresses.
 
 ### On Linux as a service
 
@@ -209,6 +210,14 @@ matchmaking, then eagle (WebSocket, bit-packed packets) for the match. The serve
   `;id=<32 hex digits>`, a random secret its game makes once (`bros35-player.id` next to `bros35.ini`,
   `runtime/net/online.c`). The player's account number is `0xB2` and 32 bits of the id's SHA-1: the same every
   session and on every bros35 server, without giving the id away. A login without one gets a new number, as before.
+  Each computer has its own id: the file names the computer each id was made on (a stamp: 8 bytes of the SHA-1 of
+  the system's own name for the computer - Windows' MachineGuid, macOS's host UUID, Linux's machine-id - with the
+  id), and a computer it doesn't name makes an id of its own and adds its line. Before 2026-12-17 a copied game
+  folder took its id to other computers, which then played as one player: in a lobby twice, the relay turning one
+  away, one Coin Ranking place (seen on the cloud server: one id from 14 addresses). A game whose id names no
+  computer asks the server set once, in the background at its start: `POST /player?id=<id>&computer=<stamp>`. The
+  first computer to ask keeps the id (`ranking.c` `ranking_claim`: an `o` line in `ranking.txt`) and is answered
+  `yours`; any other gets `another` and makes its own.
 - **Coin Ranking** (`server/ranking.c`: NEX Ranking2, protocol 122, the "Eagle" variant - methods 1-11): the game
   starts each round with event 100 (StartRound: report summary mode 1, event 100 - given back as asked by
   GetStartRoundParam), and its match report (EndRound / EndRoundWithPartialReport) gives each player's place (u8)
