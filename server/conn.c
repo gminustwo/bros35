@@ -316,15 +316,17 @@ bool conn_ws_accept(Conn *c, char *path, size_t pn) {
             return false;
         }
         bool runs = !strncmp(req, "GET /runs ", 10), habits = !strncmp(req, "GET /habits ", 12);
-        if ((runs || habits) && !header(req, "Sec-WebSocket-Key", key, sizeof key)) {
+        bool stats = g_cfg.stats && !strncmp(req, "GET /stats ", 11);  // (the server's numbers, for site/: stats.c)
+        if ((runs || habits || stats) && !header(req, "Sec-WebSocket-Key", key, sizeof key)) {
             // A bros35 game fetching what its own bot matches play by (runtime/net/localnex.c): the players' recorded
             // runs (ghosts.c ghosts_bundle) or their habits (habits.c) - answered, then closed. Only input and
             // numbers: no names, no accounts.
             size_t bl = 0;
-            char *body = runs ? ghosts_bundle(&bl) : habits_text(&bl);
+            char *body = stats ? stats_json(&bl) : runs ? ghosts_bundle(&bl) : habits_text(&bl);
             char head[200];
             int hl = snprintf(head, sizeof head,
-                              "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", bl);
+                              "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                              stats ? "application/json; charset=utf-8" : "text/plain", bl);
             const char *parts[2] = {head, body ? body : ""};
             size_t lens[2] = {(size_t)hl, body ? bl : 0};
             for (int k = 0; k < 2; k++)
@@ -333,7 +335,7 @@ bool conn_ws_accept(Conn *c, char *path, size_t pn) {
                     if (w <= 0) { k = 2; break; }
                     at += (size_t)w;
                 }
-            LOG("[net] %s fetched the %s (%.0f KB)\n", c->peer, runs ? "recorded runs" : "players' habits", (double)bl / 1024.0);
+            if (!stats) LOG("[net] %s fetched the %s (%.0f KB)\n", c->peer, runs ? "recorded runs" : "players' habits", (double)bl / 1024.0);
             free(body);
             return false;
         }

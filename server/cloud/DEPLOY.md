@@ -57,7 +57,8 @@ python server/probe.py <address>
 ```
 
 The first answers how many players wait for a match (`{"waiting":0}`); the second does the game's first
-handshake and says whether the server answered. `sudo docker logs --tail 50 bros35` on the machine shows its log.
+handshake and says whether the server answered. `http://<address>:42400/stats` has the server's numbers (the stats
+page's: docs/server.md). `sudo docker logs --tail 50 bros35` on the machine shows its log.
 
 ## Updating it
 

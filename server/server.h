@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define SRV_VERSION "0.3.0"
+#define SRV_VERSION "0.4.0"
 
 typedef struct {
     int port;              // the game server's port (0: one the system picks; srv_start sets it)
@@ -25,6 +25,7 @@ typedef struct {
                            // percent (when there are runs of it for the bots to replay; else on one the server picks)
     bool bots_fast;        // (test) the bots all go out within half a minute
     bool bots_idle;        // (test) the bots only stand in: no knockouts, no enemies, no replays
+    bool stats;            // it counts its battles and players for GET /stats (stats.c): the program only
     bool credit_all;       // (test) every bot's knockout is a player's
     uint64_t seed;         // (test) the dice's seed (0: the system's)
     int course0;           // (test) the course bot 0 asks for - the match's first (world * 4 + stage - 5; -1: any)

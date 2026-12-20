@@ -1,0 +1,18 @@
+// The bros35 server's public stats page: https://bros35.gminustwo.workers.dev (docs/server.md, "The stats page").
+// Local: npx wrangler dev --var ORIGIN:http://127.0.0.1:42400   Publish: npx wrangler deploy
+{
+  "name": "bros35",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }, // (its logs would keep visitors' addresses)
+  "assets": { "directory": "public" },   // (served without running the Worker: only /api/stats does)
+  "durable_objects": { "bindings": [{ "name": "STATS", "class_name": "Stats" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Stats"] }],
+  "ratelimits": [{ "name": "LOOK", "namespace_id": "35001", "simple": { "limit": 30, "period": 60 } }],
+  "vars": {
+    // the bros35 server (Google's own name for its address: a Worker can't fetch from a bare IP address)
+    "ORIGIN": "http://179.199.66.34.bc.googleusercontent.com:42400"
+  }
+}

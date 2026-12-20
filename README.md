@@ -12,6 +12,9 @@ Nintendo shut the game's servers down on March 31, 2021. bros35 brings **35-Play
 on a bros35 server, against 34 bots on your own computer, or both, and **Course Practice** works offline with every
 course open.
 
+Who's on right now, the best hours to find other players and this week's Coin Ranking:
+[the server's stats page](https://bros35.gminustwo.workers.dev).
+
 Chat and news: the project's Discord server, https://discord.gg/RYY2vqNapH (bug reports go on
 [Issues](https://github.com/gminustwo/bros35/issues), below, and feature requests on
 [Discussions](https://github.com/gminustwo/bros35/discussions/categories/feature-requests)).
@@ -120,8 +123,9 @@ others can upvote them (if someone asked already, upvote theirs). The bug report
   over the last 10 weeks. It's one ranking for everyone on the bros35 server you've set: battles there and battles
   against bots on your computer both count. Your place is kept by a random ID bros35 makes once per computer,
   `bros35-player.id` next to `bros35.ini` (it holds no name; deleting it makes you a new player). A game folder
-  copied to another computer makes a new ID there, so two computers never play as one player. With the server
-  field blank, the ranking holds only your own results.
+  copied to another computer makes a new ID there, so two computers never play as one player. The week's top ten names
+  also show on the public server's [stats page](https://bros35.gminustwo.workers.dev). With the server field blank,
+  the ranking holds only your own results.
 - **Course Practice** offline, with every course open.
 
 **Controls**

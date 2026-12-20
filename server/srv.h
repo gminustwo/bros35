@@ -160,6 +160,24 @@ bool ranking_http_allowed(const char *ip);  // (POST /ranking: at most 120 calls
 // whose a player id from before 2026-12-17 is (POST /player): 1 the computer asking (the first to ask), 0 another
 int ranking_claim(uint64_t pid, const char *computer, const char *who);
 
+// a week's best scores of a category (back: weeks ago) -> how many in out; *players: how many are ranked
+typedef struct { char name[64]; uint32_t level, score; } RankTop;
+int ranking_top(uint32_t category, int back, RankTop *out, int max, int *players);
+int64_t ranking_week_end(void);  // (when this week's ranking closes: Unix time)
+
+// ---------------------------------------------------------------- stats.c: the server's numbers (GET /stats)
+// how a real player's battle ended
+enum { STATS_WON, STATS_COURSE /* a fall, the clock, the course's own enemies */, STATS_BOT, STATS_PLAYER, STATS_LEFT,
+       STATS_ENDS };
+void stats_init(void);
+void stats_battle(const uint64_t *pids, int n, int course);  // "GO!": its real players, its first course
+void stats_end(int how, uint64_t played_ms);                 // one player's battle is over
+void stats_ko(void);                                         // a player's enemy knocked someone out
+void stats_coins(uint32_t coins);                            // a player's coins from a battle
+void stats_home_run(void);                                   // a run from a bot battle on a player's own computer
+void stats_tick(void);                                       // (lobby.c's thread)
+char *stats_json(size_t *n);                                 // (malloc'd)
+
 // ---------------------------------------------------------------- lobby.c: players waiting for a match
 #define RENDEZVOUS_PID 257049437023956657ull  // (Quazal Rendez-Vous: the sender of the relay hand-off)
 uint32_t lobby_join(NexConn *c);                 // the open lobby (a new one if none): its gathering id
@@ -175,4 +193,5 @@ void *relay_conn_thread(void *arg);  // (arg: an Accepted, freed)
 // (no_bots: real players only - the other places are out at GO, nothing played for them)
 int match_create(uint32_t gid, int n, const uint64_t *pids, const char (*tokens)[48], uint64_t *bot_pids, bool no_bots);
 int match_pids(uint32_t gid, uint64_t out[35]);  // the match's 35 players (0: no such match)
+void match_live(int *battles, int *players);     // battles under way, the real players still in them
 void match_tick_all(void);                       // (lobby.c, every 100 ms: start handshakes, end matches)

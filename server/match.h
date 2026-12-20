@@ -37,6 +37,7 @@ typedef struct {  // a real player of the match
     bool ready;      // (its relay connection is ready: messages go to it)
     bool left;       // (gone from the relay, or never came)
     bool out;        // (knocked out, or left mid-match)
+    bool counted;    // (how its battle ended is in the stats: match.c count_end)
     int counter_id;  // (the id the relay's counter 0 gave it: its JoinMatch must say that one; -1: none yet)
     int spoofed;     // (messages it sent as another player: dropped)
     uint64_t attack_window_ms;
@@ -123,6 +124,7 @@ int bots_in_count(const Match *m);                       // (players and bots st
 int bots_killer(const Match *m, int b, uint64_t now);    // who a bot's knockout now goes to (a player, a bot, 127)
 void bots_player_out(Match *m, int id);                  // a player is out
 void bots_say_dead(Match *m, int id, int killer);        // (a player's Dead, said for it: one that left mid-match)
+void match_count_end(Match *m, int k, int how);          // (match.c: how player k's battle ended, for the stats, once)
 void bots_check_winner(Match *m);                        // (after a knockout: one left is the winner)
 // a bot is out (its Dead: said here, or already sent when said); killer: a player id, 127 nobody
 void bots_knocked_out(Match *m, int b, int killer, uint64_t now, bool said);
@@ -176,4 +178,5 @@ int habits_count(void);                          // runs known
 int habits_pick(void);                           // a real player's run to play by, at random (-1: too few known)
 void habits_style(int pick, BotStyle *s);        // its habits (pick -1: bros35's guesses)
 uint32_t habits_enemy(uint64_t since_go_ms);     // an enemy kind, as players send them
+int habits_kinds(int out[32]);                   // the enemies those runs sent, by kind -> how many runs
 char *habits_text(size_t *n);                    // the newest lines (conn.c GET /habits; malloc'd)

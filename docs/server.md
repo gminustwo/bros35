@@ -45,13 +45,33 @@ Logs: `logs/` next to the program. Each run writes one file, the newest 10 are k
 line per run in `habits.txt` (about 100 bytes), the newest 2000 kept; a server with runs but no `habits.txt` yet makes
 it from its runs at the start.
 
-Besides the game's connections, the game server's port answers six plain HTTP requests, each then closed:
+Besides the game's connections, the game server's port answers seven plain HTTP requests, each then closed:
 `GET /status` (how many players wait for a match: a game on Bot matches: Auto asks it before each battle, and plays
 bots on its own computer only when it gets no answer), `GET /runs` (recorded runs for games' own bot
 matches: of each course its 3 longest and its 3 newest, at most 3 MB, made again at most every 5 minutes),
-`GET /habits` (the habits lines), `POST /runs` (a run a game recorded in a bot match on its own computer, kept
+`GET /habits` (the habits lines), `GET /stats` (the server's numbers: the stats page, below), `POST /runs` (a run a game recorded in a bot match on its own computer, kept
 like the runs played here), `POST /ranking/<method>` (a game's Coin Ranking call, from its bot matches: below) and
-`POST /player` (whose an older player id is: below). They hold only button presses and numbers: no names, no accounts, no addresses.
+`POST /player` (whose an older player id is: below). They hold only button presses and numbers: no names, no accounts, no addresses
+- except that `GET /stats` and the Coin Ranking calls carry the ranking's names.
+
+### The stats page
+
+https://bros35.gminustwo.workers.dev shows the public server's numbers: who's on right now, battles and players a day,
+the hours people play, where battles start, how they end, the enemies sent and the week's Coin Ranking.
+
+- **The server counts** (`server/stats.c`; the program only, not a game's own server): at each "GO!" the battle, its
+  first course and its real players, then each knockout by a player's enemy, how each player's battle ended and how
+  long it lasted, the coins from its report, and the most players here at once. Kept in `stats.txt` next to the runs,
+  saved at most once a minute. Days and hours are UTC. A player is a game's id (below), so a game without one counts
+  in battles but not in players. `stats.txt` holds account numbers (to know a player again); `GET /stats` doesn't:
+  only counts, and the names, levels and scores of the ranking's top ten and last week's top three.
+- **The page** (`site/`) is a Cloudflare Worker: `public/` is the page, `src/index.js` answers its `/api/stats` from
+  `GET /stats`. One Durable Object asks the server, at most every 30 seconds however many people look, and keeps the
+  last answer for when the server can't be reached. Foul words in names are starred out there. It keeps nothing about
+  visitors.
+- **Changing it:** in `site/`, `npx wrangler@4 dev --var ORIGIN:http://127.0.0.1:42400` shows it against a server on
+  this computer; `npx wrangler@4 deploy` publishes it. Another server's page: its address as `ORIGIN` in
+  `wrangler.jsonc` (a name, not a bare IP address: a Worker can't fetch from one) and a `name` of its own.
 
 ### On Linux as a service
 

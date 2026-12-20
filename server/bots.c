@@ -303,6 +303,7 @@ void bots_knocked_out(Match *m, int b, int killer, uint64_t now, bool said) {
     m->bots_left--;
     m->due_ko[b] = 0;
     m->scripted[b] = false;
+    if (killer < 35 && m->is_human[killer]) stats_ko();
     if (!said) say_dead(m, b, killer);
     for (int i = 0; i < 35; i++)
         if (m->target_mask[i] >> b & 1) m->next_retarget[i] = now;  // (their target is gone: a new one next tick)
@@ -467,5 +468,8 @@ void bots_check_winner(Match *m) {
         (double)(mono_ms() - m->go_ms) / 1000.0);
     if (last >= 0 && m->is_human[last])
         for (int k = 0; k < m->n; k++)
-            if (m->h[k].id == last) LOG("[match %u] the winner: player %d (%llx)\n", m->gid, last, (unsigned long long)m->h[k].pid);
+            if (m->h[k].id == last) {
+                LOG("[match %u] the winner: player %d (%llx)\n", m->gid, last, (unsigned long long)m->h[k].pid);
+                match_count_end(m, k, STATS_WON);
+            }
 }
