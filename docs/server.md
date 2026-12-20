@@ -72,6 +72,12 @@ the hours people play, where battles start, how they end, the enemies sent and t
 - **Changing it:** in `site/`, `npx wrangler@4 dev --var ORIGIN:http://127.0.0.1:42400` shows it against a server on
   this computer; `npx wrangler@4 deploy` publishes it. Another server's page: its address as `ORIGIN` in
   `wrangler.jsonc` (a name, not a bare IP address: a Worker can't fetch from one) and a `name` of its own.
+- **On Discord:** with the secret `DISCORD_WEBHOOK` set (a channel's webhook address, from the channel's settings >
+  Integrations; `npx wrangler@4 secret put DISCORD_WEBHOOK` in `site/`), the Worker keeps one message in that channel
+  up to date, every 5 minutes (`src/discord.js`): who's on, the totals, the best hours, the ranking's top five and a
+  chart of the last two weeks, drawn by quickchart.io from the days and counts in its address (no names). It posts a
+  new message when that one was deleted. Without the secret it does nothing. The address is a key to post in the
+  channel: it's never in the repo.
 
 ### On Linux as a service
 

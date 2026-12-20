@@ -2,6 +2,7 @@
 // GET /stats (server/stats.c). One object (Stats) asks the server, at most every 30 seconds however many people
 // look, and keeps the last answer for when the server can't be reached.
 import { DurableObject } from "cloudflare:workers";
+import { message, send } from "./discord.js";
 
 const EVERY = 30_000; // ms between two questions to the server
 const WAIT = 5_000; // ms it has to answer
@@ -61,6 +62,15 @@ export class Stats extends DurableObject {
     this.#last ??= (await this.ctx.storage.get("last")) ?? null;
     return { up: this.#ok, at: this.#last?.at ?? null, stats: this.#last?.stats ?? null };
   }
+
+  // the stats' message on Discord (discord.js), brought up to date
+  async discord() {
+    const data = await this.read();
+    if (!data.stats) return;
+    const id = await this.ctx.storage.get("discord");
+    const now = await send(this.env.DISCORD_WEBHOOK, id, message(data));
+    if (now !== id) await this.ctx.storage.put("discord", now);
+  }
 }
 
 export default {
@@ -72,5 +82,8 @@ export default {
     return Response.json(await env.STATS.getByName("stats").read(), {
       headers: { "Cache-Control": "public, max-age=20", "X-Content-Type-Options": "nosniff" },
     });
+  },
+  async scheduled(event, env) { // (wrangler.jsonc, "triggers")
+    if (env.DISCORD_WEBHOOK) await env.STATS.getByName("stats").discord();
   },
 };
