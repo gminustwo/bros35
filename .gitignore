@@ -24,7 +24,7 @@ save_server.json
 # the player's own runs from bot matches, replayed by the bots (runtime/net/bots.c)
 /ghosts/
 # the stats page: Wrangler's local state
-/site/.wrangler/
+.wrangler/
 /site/node_modules/
 # tools and Python environments (machine-specific)
 tools/venv/
