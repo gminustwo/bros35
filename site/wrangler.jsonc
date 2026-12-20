@@ -8,6 +8,7 @@
   "preview_urls": false,
   "observability": { "enabled": false }, // (its logs would keep visitors' addresses)
   "assets": { "directory": "public" },   // (served without running the Worker: only /api/stats does)
+  "triggers": { "crons": ["*/5 * * * *"] }, // (the stats' message on Discord: src/discord.js)
   "durable_objects": { "bindings": [{ "name": "STATS", "class_name": "Stats" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Stats"] }],
   "ratelimits": [{ "name": "LOOK", "namespace_id": "35001", "simple": { "limit": 30, "period": 60 } }],
