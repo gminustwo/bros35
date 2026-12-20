@@ -136,6 +136,7 @@ bool srv_start(void) {
     if (g_cfg.max_players > MAX_PLAYERS) g_cfg.max_players = MAX_PLAYERS;
     ghosts_init();
     habits_init();
+    stats_init();
     ghosts_habits_backfill();
     int want = g_cfg.port, want_relay = g_cfg.relay_port ? g_cfg.relay_port : g_cfg.port ? g_cfg.port + 1 : 0;
     int port = listen_on(want, false), relay = port ? listen_on(want_relay, true) : 0;

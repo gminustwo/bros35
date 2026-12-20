@@ -416,6 +416,7 @@ static void round_report(NexConn *c, const uint8_t *b, size_t n) {
             uint32_t coins = rd32(b + q + 2 + ql + 1);
             LOG("[ranking] %s: player %llx's report: place %u, %u coins (event %u)\n", c->ip, (unsigned long long)pid,
                 place, coins, c->round_event);
+            stats_coins(coins);
             // (as a PutScore: List<Ranking2ScoreData {misc 0, category: the event, score: the coins}>, uid)
             Wr ps = {0}, w = {0};
             w_u32(&ps, 1);

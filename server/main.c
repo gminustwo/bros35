@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
 #endif
+    g_cfg.stats = g_cfg.ghost_dir[0] != 0;  // (kept beside the runs)
     if (log_files) log_open();
     LOG("[server] bros35-server %s (built %s)\n", SRV_VERSION, __DATE__);
     if (!srv_start()) return 1;

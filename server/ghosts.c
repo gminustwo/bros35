@@ -1170,6 +1170,7 @@ int ghosts_upload(const char *body, size_t n, const char *ip, char *why, size_t 
     }
     if (!hr.out) hr.out = 'n';
     habits_add(&hr);
+    stats_home_run();
     free(out);
     prune();
     LOG("[ghosts] a run sent by %s is kept (%d-%d, %d frames, %d messages)\n", ip, c0 / 4 + 1, c0 % 4 + 1, frames, lines);

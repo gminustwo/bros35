@@ -105,6 +105,13 @@ static void start_handshake(Match *m) {  // (the lock held)
     bots_handshake(m);
 }
 
+// how a player's battle ended, for the server's numbers (the lock held): once - a winner plays on until it leaves
+void match_count_end(Match *m, int k, int how) {
+    if (m->h[k].counted || !m->go_ms) return;
+    m->h[k].counted = true;
+    stats_end(how, mono_ms() - m->go_ms);
+}
+
 // a player's match message: to the players it names, and what the server makes of it (the lock held)
 static void on_rpc(Match *m, int hk, int rpc, const int *targets, int nt, const uint8_t *p, size_t n) {
     Human *h = &m->h[hk];
@@ -183,6 +190,11 @@ static void on_rpc(Match *m, int hk, int rpc, const int *targets, int nt, const 
         m->state = M_PLAYING;
         m->go_ms = mono_ms();
         LOG("[match %u] GO: the first input is in\n", m->gid);
+        uint64_t pids[MAX_PLAYERS];
+        int np = 0;
+        for (int k = 0; k < m->n; k++)
+            if (m->h[k].id >= 0 && !m->h[k].left) pids[np++] = m->h[k].pid;
+        stats_battle(pids, np, m->p[0].level);
         ghosts_go(m, m->go_ms);
         bots_go(m);
     }
@@ -212,6 +224,9 @@ static void on_rpc(Match *m, int hk, int rpc, const int *targets, int nt, const 
         h->out = true;
         LOG("[match %u] player %d is out (%s)\n", m->gid, h->id,
             killer == 127 ? "a fall or the clock" : killer < 35 && m->is_human[killer] ? "by a player" : "by a bot");
+        bool by_player = killer < 35 && m->is_human[killer];
+        match_count_end(m, hk, killer >= 35 ? STATS_COURSE : by_player ? STATS_PLAYER : STATS_BOT);
+        if (by_player) stats_ko();
         bots_player_out(m, h->id);
     }
 }
@@ -249,6 +264,7 @@ static void player_left(Match *m, int k) {  // (the lock held)
         playing ? " mid-match: out" : "");
     if (playing) {  // (the others see it go out: its Dead, said for it)
         h->out = true;
+        match_count_end(m, k, STATS_LEFT);
         bots_say_dead(m, h->id, 127);
         bots_player_out(m, h->id);
     }
@@ -405,6 +421,19 @@ void *relay_conn_thread(void *arg) {
     conn_unref(c);
     match_unref(m);
     return NULL;
+}
+
+void match_live(int *battles, int *players) {
+    *battles = *players = 0;
+    pthread_mutex_lock(&g_matches_lk);
+    for (Match *m = g_matches; m; m = m->next) {
+        pthread_mutex_lock(&m->lk);
+        int here = 0;
+        for (int k = 0; k < m->n && m->state != M_OVER; k++) here += !m->h[k].left;
+        pthread_mutex_unlock(&m->lk);
+        *battles += here > 0, *players += here;
+    }
+    pthread_mutex_unlock(&g_matches_lk);
 }
 
 // ---------------------------------------------------------------- every 100 ms (lobby.c)

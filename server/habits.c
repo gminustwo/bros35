@@ -215,6 +215,16 @@ uint32_t habits_enemy(uint64_t since_go_ms) {
     return 3;
 }
 
+int habits_kinds(int out[32]) {
+    memset(out, 0, 32 * sizeof *out);
+    pthread_mutex_lock(&g_lk);
+    int n = g_nown + g_nshared;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 32; k++) out[k] += at(i)->kinds[k];
+    pthread_mutex_unlock(&g_lk);
+    return n;
+}
+
 char *habits_text(size_t *n) {
     pthread_mutex_lock(&g_lk);
     size_t cap = (size_t)g_nown * 160 + 64, len = 0;

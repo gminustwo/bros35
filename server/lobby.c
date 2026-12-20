@@ -180,6 +180,7 @@ static void tick(void) {
     }
     pthread_mutex_unlock(&g_lk);
     match_tick_all();
+    stats_tick();
 }
 
 static void *lobby_thread(void *arg) {

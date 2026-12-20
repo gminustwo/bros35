@@ -288,6 +288,25 @@ static uint32_t rank_at(Score **v, int i) {  // (a tie shares the place of the f
     return (uint32_t)i + 1;
 }
 
+int64_t ranking_week_end(void) { return (int64_t)SEASON_EPOCH + ((int64_t)ranking_season() + 1) * WEEK; }
+
+int ranking_top(uint32_t category, int back, RankTop *out, int max, int *players) {
+    pthread_mutex_lock(&g_lk);
+    load();
+    int n, k = 0;
+    Score **v = ranked(category, ranking_season() - back, &n);
+    for (; k < n && k < max; k++) {
+        const Card *c = card_of(v[k]->pid, false);
+        snprintf(out[k].name, sizeof out[k].name, "%s", c ? c->name : "");
+        out[k].level = c && c->bin_n >= 2 ? (uint32_t)(c->bin[0] | c->bin[1] << 8) : 0;  // (the card's data: its level first)
+        out[k].score = v[k]->score;
+    }
+    *players = n;
+    free(v);
+    pthread_mutex_unlock(&g_lk);
+    return k;
+}
+
 static void w_card(Wr *w, uint64_t pid) {  // Ranking2CommonData
     const Card *c = card_of(pid, false);
     size_t at = w_struct_begin(w, 0);

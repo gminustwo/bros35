@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bros35 server stats</title>
+<meta name="description" content="Who's playing 35-Player Battle on the bros35 server right now, battles and players a day, the best hours to find other players, and this week's Coin Ranking.">
+<meta name="theme-color" content="#5c94fc">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="pixel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true">
+  <symbol id="cloud" viewBox="0 0 100 56"><g fill="#140e22"><circle cx="20" cy="36" r="18.5"/><circle cx="42" cy="25" r="24.5"/><circle cx="66" cy="32" r="20.5"/><circle cx="83" cy="40" r="15"/></g><g fill="#c6e2ff"><circle cx="20" cy="36" r="16.5"/><circle cx="42" cy="25" r="22.5"/><circle cx="66" cy="32" r="18.5"/><circle cx="83" cy="40" r="13"/></g><g fill="#fff"><circle cx="18" cy="32" r="13"/><circle cx="40" cy="21" r="18.5"/><circle cx="63" cy="28" r="14.5"/><circle cx="81" cy="37" r="10"/></g></symbol>
+  <symbol id="hill" viewBox="0 0 200 76"><path d="M2 76a98 73 0 0 1 196 0z" fill="#48a838" stroke="#140e22" stroke-width="3"/><g fill="#186018"><ellipse cx="84" cy="28" rx="4" ry="10"/><ellipse cx="112" cy="25" rx="4" ry="10"/></g></symbol>
+  <symbol id="bush" viewBox="0 0 120 36"><g fill="#78d848" stroke="#140e22" stroke-width="3"><path d="M2 36a27 23 0 0 1 54 0zM64 36a27 23 0 0 1 54 0z"/><path d="M33 36a27 33 0 0 1 54 0z"/></g></symbol>
+  <symbol id="pipe" viewBox="0 0 80 106"><g stroke="#140e22" stroke-width="3"><path d="M7 34h66v72H7z" fill="#40b028"/><path d="M2 2h76v32H2z" fill="#40b028"/></g><path d="M15 36h8v70h-8zM10 4h9v28h-9z" fill="#b0f078"/><path d="M60 36h6v70h-6zM64 4h7v28h-7z" fill="#146414"/></symbol>
+</svg>
+
+<header class="sky">
+  <svg class="cloud c1" aria-hidden="true"><use href="#cloud"/></svg>
+  <svg class="cloud c2" aria-hidden="true"><use href="#cloud"/></svg>
+  <svg class="cloud c3" aria-hidden="true"><use href="#cloud"/></svg>
+  <svg class="hill h1" aria-hidden="true"><use href="#hill"/></svg>
+  <svg class="hill h2" aria-hidden="true"><use href="#hill"/></svg>
+  <svg class="bush" aria-hidden="true"><use href="#bush"/></svg>
+  <svg class="pipe" aria-hidden="true"><use href="#pipe"/></svg>
+
+  <dl class="hud wrap">
+    <div><dt>Battles</dt><dd id="n-battles">&nbsp;</dd></div>
+    <div><dt>Players</dt><dd id="n-players">&nbsp;</dd></div>
+    <div><dt>Knockouts</dt><dd id="n-kos">&nbsp;</dd></div>
+    <div><dt>Coins won</dt><dd id="n-coins">&nbsp;</dd></div>
+  </dl>
+
+  <div class="title wrap">
+    <h1><span class="logo" aria-hidden="true"><i>B</i><i>R</i><i>O</i><i>S</i> <i>3</i><i>5</i></span><span class="sr">bros35</span> <small>Server stats</small></h1>
+  </div>
+
+  <section class="now" aria-labelledby="now-line">
+    <p class="state" id="state"><span class="lamp" aria-hidden="true"></span><span id="state-text">Asking the server</span></p>
+    <p class="now-line" id="now-line" aria-live="polite">&nbsp;</p>
+    <div class="places" id="places" aria-hidden="true"></div>
+    <p class="now-sub" id="now-sub">&nbsp;</p>
+  </section>
+</header>
+
+<main class="wrap" id="main">
+  <noscript><p class="note">The numbers on this page need JavaScript.</p></noscript>
+
+  <section class="wide">
+    <h2>Battles per day</h2>
+    <p class="finding" id="f-days"></p>
+    <ul class="legend"><li><b class="k-gold"></b>With other players</li><li><b class="k-blue"></b>One player and bots</li></ul>
+    <div class="chart" id="c-days"></div>
+    <h3>Players per day</h3>
+    <div class="chart" id="c-players"></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="t-days"></table></div></details>
+  </section>
+
+  <section>
+    <h2>When people play</h2>
+    <p class="finding" id="f-hours"></p>
+    <div class="chart" id="c-hours"></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="t-hours"></table></div></details>
+  </section>
+
+  <section>
+    <h2>Coin Ranking</h2>
+    <p class="finding" id="f-ranking"></p>
+    <table id="t-ranking"></table>
+    <p class="note" id="last-week"></p>
+  </section>
+
+  <section>
+    <h2>How a player's battle ends</h2>
+    <p class="finding" id="f-ends"></p>
+    <div class="split" id="c-ends" aria-hidden="true"></div>
+    <table class="parts" id="t-ends"></table>
+  </section>
+
+  <section>
+    <h2>Where battles start</h2>
+    <p class="finding" id="f-courses"></p>
+    <table class="courses" id="t-courses"></table>
+  </section>
+
+  <section class="wide">
+    <h2>Enemies sent to others</h2>
+    <p class="finding" id="f-enemies"></p>
+    <ol class="bars" id="c-enemies"></ol>
+  </section>
+</main>
+
+<footer class="wrap">
+  <section>
+    <h2>Join in</h2>
+    <p>bros35 brings 35-Player Battle back on Windows, macOS, Linux, Steam Deck and Android, with your own copy of the game. It plays on this server unless you pick another one.</p>
+    <p class="links"><a class="button" href="https://github.com/gminustwo/bros35/releases/latest">Get bros35</a> <a href="https://github.com/gminustwo/bros35">Source on GitHub</a> <a href="https://discord.gg/RYY2vqNapH">Discord</a></p>
+  </section>
+  <section>
+    <h2>What's counted</h2>
+    <p>Every battle on the public bros35 server <span id="since"></span>. Days run midnight to midnight UTC. Battles against bots on a player's own computer aren't counted, apart from their Coin Ranking scores and the enemies in the runs they send in.</p>
+    <p>Names are the ones the game's own Coin Ranking shows. No addresses or player IDs are published.</p>
+    <p>A fan project, not affiliated with or endorsed by Nintendo or Arika. <a href="fonts-license.txt">Font licenses</a></p>
+  </section>
+</footer>
+<div class="tip" id="tip" role="status" hidden></div>
+</body>
+</html>

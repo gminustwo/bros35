@@ -23,6 +23,9 @@ save_server.json
 /nextendo_ca.pem
 # the player's own runs from bot matches, replayed by the bots (runtime/net/bots.c)
 /ghosts/
+# the stats page: Wrangler's local state
+/site/.wrangler/
+/site/node_modules/
 # tools and Python environments (machine-specific)
 tools/venv/
 venv/
