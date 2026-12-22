@@ -16,8 +16,7 @@
   "prepare": {
     "program": ["bros35.exe", "bros35.AppImage"],
     "args": ["--prepare", "--game={input:base}"],
-    "label": "Preparing Super Mario Bros. 35",
-    "timeout": 3600
+    "label": "Preparing Super Mario Bros. 35"
   },
   "start": {
     "program": ["bros35.exe", "bros35.AppImage"],
