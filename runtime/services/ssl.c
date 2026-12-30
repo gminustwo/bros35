@@ -4,6 +4,7 @@
 // Nintendo's names - and the addresses the servers hand out - go to a bros35 server or the bot matches' own
 // (runtime/net/online.h), which serve no TLS (plain, above); one that still asks for TLS isn't checked.
 // (LARECOMP_SSL_NO_VERIFY=1: no checks, for debugging.)
+// Built without OpenSSL (Android): those plain connections work all the same; one that asks for TLS is refused.
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
+#endif
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -46,7 +48,9 @@
 typedef struct {
     Sock *sock;
     int guest_fd;
+#ifdef HAVE_OPENSSL
     SSL *ssl;
+#endif
     char host[256];
     uint32_t verify, io_mode, version, cache_mode;
     bool do_not_close, chain, skip_verify, alpn_on, handshaken;
@@ -61,6 +65,7 @@ typedef struct {
 typedef struct { uint32_t version; int connections; } Ctx;
 
 // ---------------------------------------------------------------- the trust settings
+#ifdef HAVE_OPENSSL
 static SSL_CTX *g_ctx_system, *g_ctx_none;
 static pthread_mutex_t g_ctx_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -101,6 +106,7 @@ static SSL_CTX *ctx_for(int which) {
     ERR_clear_error();
     return c;
 }
+#endif
 
 // ---------------------------------------------------------------- the connection
 static void conn_name(Conn *c, char *out, size_t n);
@@ -113,17 +119,19 @@ static void conn_close(Service *s) {
         LOG("[ssl] %s: closed after %llu bytes sent, %llu received\n", name[0] ? name : "(no name)",
             (unsigned long long)c->sent, (unsigned long long)c->received);
     }
+#ifdef HAVE_OPENSSL
     if (c->ssl) {
         if (c->handshaken) SSL_shutdown(c->ssl);
         SSL_free(c->ssl);
     }
+    ERR_clear_error();
+#endif
     if (c->sock) net_sock_put(c->sock);
     if (c->trace) nex_trace_free(c->trace), free(c->trace);
     free(c->tap);
     if (c->ctx_count) (*c->ctx_count)--;
     free(c);
     s->state = NULL;
-    ERR_clear_error();
 }
 
 // the name for SNI and the certificate check: the game's, else the one it looked up for the socket's peer
@@ -137,6 +145,8 @@ static void conn_name(Conn *c, char *out, size_t n) {
 }
 
 static int log_budget = 40;  // (a line per connection, the first few dozen)
+
+#ifdef HAVE_OPENSSL
 
 // runs SSL op until it finishes, waiting on the socket when it must (blocking mode, or a handshake always)
 // returns the op's result (> 0 bytes / 1 done; 0 closed) or -1 with *res set
@@ -158,6 +168,20 @@ static int run(Conn *c, int (*op)(SSL *, void *, int), void *buf, int len, bool 
     }
 }
 static int op_connect(SSL *s, void *b, int n) { (void)b, (void)n; return SSL_connect(s); }
+static int op_read(SSL *s, void *b, int n) { return SSL_read(s, b, n); }
+static int op_write(SSL *s, void *b, int n) { return SSL_write(s, b, n); }
+static int tls_io(Conn *c, bool write, void *buf, int len, uint32_t *res) {
+    return run(c, write ? op_write : op_read, buf, len, false, res);
+}
+static int tls_pending(Conn *c) { return c->ssl ? SSL_pending(c->ssl) : 0; }
+#else
+static int tls_io(Conn *c, bool write, void *buf, int len, uint32_t *res) {
+    (void)c, (void)write, (void)buf, (void)len;
+    *res = R_ABORT;
+    return -1;
+}
+static int tls_pending(Conn *c) { (void)c; return 0; }
+#endif
 
 // A local server's connection (a bot match): plain bytes, no TLS. Read / write as the TLS ones would.
 static int plain_io(Conn *c, bool write, void *buf, int len, uint32_t *res) {
@@ -186,8 +210,6 @@ static void relay_extra(Conn *c, const void *sent, int n) {
         else tries++, net_sock_wait(c->sock, true, 100);
     }
 }
-static int op_read(SSL *s, void *b, int n) { return SSL_read(s, b, n); }
-static int op_write(SSL *s, void *b, int n) { return SSL_write(s, b, n); }
 
 static uint32_t handshake(Conn *c) {
     if (!c->sock) return R_NO_SOCKET;
@@ -201,6 +223,10 @@ static uint32_t handshake(Conn *c) {
     }
     char name[256];
     conn_name(c, name, sizeof name);
+#ifndef HAVE_OPENSSL
+    if (log_budget > 0 && log_budget--) LOG("[ssl] %s: refused, this build has no TLS\n", name[0] ? name : "(no name)");
+    return R_ABORT;
+#else
     // No name, or an address (the online servers hand the game their next server as an IP: its secure server, its
     // relays) - online, those are a bros35 server's: not checked (they serve no TLS of their own), and no server name
     // sent (TLS doesn't take an address as one).
@@ -239,6 +265,7 @@ static uint32_t handshake(Conn *c) {
     LOG("[ssl] %s: the secure connection failed%s%s%s%s\n", name[0] ? name : "(no name)",
         v != X509_V_OK ? " - certificate: " : "", v != X509_V_OK ? X509_verify_cert_error_string(v) : "", eb[0] ? " - " : "", eb);
     return res ? res : R_ABORT;
+#endif
 }
 
 static IpcBuf *buf_in(IpcReq *req) { return in_buf(req, 0); }
@@ -284,6 +311,7 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
     case 9: {  // DoHandshakeGetServerCert -> u32 size, u32 count (the server's certificate, DER)
         uint32_t r = handshake(c);
         if (r) { resp->result = r; break; }
+#ifdef HAVE_OPENSSL
         IpcBuf *o = out_buf(req, 0);
         X509 *x = c->ssl ? SSL_get1_peer_certificate(c->ssl) : NULL;  // (a local server's: none)
         unsigned char *der = NULL;
@@ -293,9 +321,12 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
             OUT(uint32_t, 0) = (uint32_t)n, OUT(uint32_t, 4) = 1;
         } else if (n > 0 && o && o->size) resp->result = R_BUF_TOO_SMALL;
         else OUT(uint32_t, 0) = 0, OUT(uint32_t, 4) = 0;
-        resp_size(resp, 8);
         OPENSSL_free(der);
         X509_free(x);
+#else
+        OUT(uint32_t, 0) = 0, OUT(uint32_t, 4) = 0;
+#endif
+        resp_size(resp, 8);
         break;
     }
     case 10: case 11: {  // Read / Write -> i32 bytes
@@ -307,7 +338,7 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
         int len = b->size > 0x7FFFFFFF ? 0x7FFFFFFF : (int)b->size;
         uint32_t res = 0;
         int n = net_sock_plain(c->sock) ? plain_io(c, req->cmd == 11, (void *)(uintptr_t)b->addr, len, &res)
-                                        : run(c, req->cmd == 10 ? op_read : op_write, (void *)(uintptr_t)b->addr, len, false, &res);
+                                        : tls_io(c, req->cmd == 11, (void *)(uintptr_t)b->addr, len, &res);
         if (n < 0) resp->result = res;
         else {
             if (req->cmd == 11 && n > 0 && net_sock_plain(c->sock) && net_sock_relay(c->sock))
@@ -329,8 +360,9 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
         }
         break;
     }
-    case 12: OUT(int32_t, 0) = c->ssl ? SSL_pending(c->ssl) : 0, resp_size(resp, 4); break;  // Pending (plain: 0)
+    case 12: OUT(int32_t, 0) = tls_pending(c), resp_size(resp, 4); break;  // Pending (plain: 0)
     case 13: {  // Peek: what's there now, without taking it
+#ifdef HAVE_OPENSSL
         IpcBuf *o = out_buf(req, 0);
         if (!c->ssl || !c->handshaken) { resp->result = R_WOULD_BLOCK; break; }
         int n = 0;
@@ -344,12 +376,15 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
             }
         } else { resp->result = R_WOULD_BLOCK; break; }
         OUT(int32_t, 0) = n, resp_size(resp, 4);
+#else
+        resp->result = R_WOULD_BLOCK;
+#endif
         break;
     }
     case 14: {  // Poll(u32 events, u32 timeout ms) -> u32 events (1 read, 2 write)
         uint32_t ev = IN(uint32_t, 0), ms = IN(uint32_t, 4), out = 0;
         if (!c->sock) { resp->result = R_NO_SOCKET; break; }
-        if ((ev & 1) && c->ssl && SSL_pending(c->ssl) > 0) out |= 1;
+        if ((ev & 1) && tls_pending(c) > 0) out |= 1;
         else if ((ev & 1) && net_sock_wait(c->sock, false, out ? 0 : (int)ms)) out |= 1;
         if ((ev & 2) && net_sock_wait(c->sock, true, 0)) out |= 2;
         OUT(uint32_t, 0) = out, resp_size(resp, 4);
@@ -357,9 +392,12 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
     }
     case 15: break;  // GetVerifyCertError: none
     case 16: {       // GetNeededServerCertBufferSize
+        OUT(uint32_t, 0) = 0, resp_size(resp, 4);
+#ifdef HAVE_OPENSSL
         X509 *x = c->ssl ? SSL_get1_peer_certificate(c->ssl) : NULL;
-        OUT(uint32_t, 0) = x ? (uint32_t)i2d_X509(x, NULL) : 0, resp_size(resp, 4);
+        if (x) OUT(uint32_t, 0) = (uint32_t)i2d_X509(x, NULL);
         X509_free(x);
+#endif
         break;
     }
     case 17: c->cache_mode = IN(uint32_t, 0); break;
@@ -389,10 +427,12 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
         if (o && o->addr && o->size >= 0x48) {
             char *p = (char *)(uintptr_t)o->addr;
             memset(p, 0, 0x48);
+#ifdef HAVE_OPENSSL
             if (c->ssl) {
                 snprintf(p, 0x40, "%s", SSL_get_cipher_name(c->ssl));
                 snprintf(p + 0x40, 8, "%s", SSL_get_version(c->ssl));
             }
+#endif
         }
         break;
     }
@@ -405,7 +445,9 @@ static void connection(Service *s, IpcReq *req, IpcResp *resp) {
     case 27: {  // GetNextAlpnProto -> u32 state (1 negotiated, 2 no overlap), u32 size
         const unsigned char *p = NULL;
         unsigned n = 0;
+#ifdef HAVE_OPENSSL
         if (c->ssl) SSL_get0_alpn_selected(c->ssl, &p, &n);
+#endif
         IpcBuf *o = out_buf(req, 0);
         if (p && n && o && o->addr && o->size >= n) memcpy((void *)(uintptr_t)o->addr, p, n);
         OUT(uint32_t, 0) = n ? 1 : 2, OUT(uint32_t, 4) = n, resp_size(resp, 8);
@@ -459,13 +501,6 @@ static void ssl_service(Service *s, IpcReq *req, IpcResp *resp) {
     default: break;  // SetInterfaceVersion, debug options, ...
     }
 }
-
-#else  // no OpenSSL: no TLS connections (the game's online modes stay off: runtime/hle/offline.c)
-static void ssl_service(Service *s, IpcReq *req, IpcResp *resp) {
-    (void)s, (void)req;
-    resp->result = R_ABORT;
-}
-#endif
 
 SERVICE("ssl", ssl_u) { ssl_service(s, req, resp); }
 SERVICE("ssl:s", ssl_s) { ssl_service(s, req, resp); }
