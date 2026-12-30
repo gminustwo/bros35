@@ -22,7 +22,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *opts, char *why, s
 // Makefile's GENARCH), else 2 (x86-64-v2: SSE4.2 - slower, the ARM fused multiply-adds done in software); 0 on
 // other CPUs. LARECOMP_CPU_LEVEL=2 pretends (tests).
 int gamebuild_x86_level(void);
-// The id file's text for a library built here: GAMELIB_ID, "-v2" after it for an x86-64-v2 build (so a copy moved
+// The id file's text for a library built here: GAMELIB_ID, "-v2b" after it for an x86-64-v2 build (so a copy moved
 // between an older and a newer PC builds its game code again for that one)
 const char *gamebuild_expected_id(void);
 

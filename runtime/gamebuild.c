@@ -259,7 +259,8 @@ int gamebuild_x86_level(void) {
 #endif
 }
 
-const char *gamebuild_expected_id(void) { return gamebuild_x86_level() == 2 ? GAMELIB_ID "-v2" : GAMELIB_ID; }
+// ("-v2b": "-v2" was v1.0.4's, linked with a runtime that needs AVX - tools/zig_slim.sh, issue #11 - so it's built again)
+const char *gamebuild_expected_id(void) { return gamebuild_x86_level() == 2 ? GAMELIB_ID "-v2b" : GAMELIB_ID; }
 
 // The flags the game code was built with (GAMELIB_CFLAGS, part of its id) - on a CPU without AVX2 its x86-64-v3
 // becomes x86-64-v2 (gamebuild_x86_level). zig cc reads -march=<cpu> with its own CPU names (x86_64_v3) and takes
