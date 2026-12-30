@@ -46,13 +46,18 @@ echo "installing $(basename "$APK")"
 "$ADB" shell mkdir -p "$ROOT/extracted"
 echo "game code library: $LIB"
 "$ADB" push "$LIB" "$LIB.id" "$ROOT/extracted/" | tail -1
+# (on a Galaxy S23+ adb push couldn't make folders here, and the app couldn't read what adb had put here)
+readable() { "$ADB" shell chmod -R a+rwX "$ROOT/extracted"; }
 if [ -z "$NOGAME" ]; then
     [ -n "$GAME" ] && [ -f "$GAME/exefs/main" ] && [ -d "$GAME/romfs" ] ||
         { echo "no game files (a folder holding exefs and romfs): give its path"; exit 1; }
     echo "copying the game files from $GAME (the first time: about 0.4 GB)"
+    (cd "$GAME" && find exefs romfs -type d) | sed "s|^|$ROOT/extracted/|" | tr '\n' ' ' > "${TMPDIR:-/tmp}/bros35_dirs"
+    "$ADB" shell mkdir -p $(cat "${TMPDIR:-/tmp}/bros35_dirs")
     "$ADB" push --sync "$GAME/exefs" "$ROOT/extracted/" | tail -1
     "$ADB" push --sync "$GAME/romfs" "$ROOT/extracted/" | tail -1
 fi
+readable
 if [ -n "$LAUNCH" ]; then
     "$ADB" shell am force-stop $PKG
     "$ADB" logcat -c

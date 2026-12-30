@@ -150,6 +150,9 @@ typedef struct {
 #define GMAP_MAX 16  // ranges in the table (GMap { uvec4 gmap[GMAP_MAX + 1]; }: [i] = addr lo, addr hi, size, word offset;
                      // [GMAP_MAX].x = count)
 extern uint64_t maxwell_gmem_base, maxwell_gmem_size;
+// (GLSL) the GPU has no 64-bit integers in shaders (Adreno 740's driver on Android 13: a pipeline using them fails to
+// build): carries, funnel shifts and global memory addresses in 32-bit halves (set by the renderer)
+extern bool maxwell_no_int64;
 extern bool maxwell_gmem_window;  // (GLSL) global memory is a window onto the heap: GBase says where (set by the renderer)
 // (GLSL vertex, not before a geometry shader) the clip distances a shader writes (attributes 0x2c0 - 0x2dc) as
 // gl_ClipDistance: the renderer sets it where the device has them (shaderClipDistance); else they're left out as before

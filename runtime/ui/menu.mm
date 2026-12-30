@@ -41,6 +41,9 @@ static std::atomic<bool> g_text_busy{false};  // a text field / the on-screen ke
 static std::atomic<bool> g_want_fullscreen_apply{false};
 static std::atomic<int> g_session_fullscreen{-1};
 static bool window_fullscreen(void) {
+#ifdef __ANDROID__
+    return true;  // (there are no windows on a phone)
+#endif
     int fs = g_session_fullscreen.load();
     return fs < 0 ? g_settings.fullscreen : fs != 0;
 }
@@ -415,6 +418,7 @@ void menu_apply_window_requests(void *win) {
     bool want_text = g_kbd.load() == 1 ? !g_last_pad.load() : g_text_busy.load();  // (it brings up the phone's keyboard)
 #else
     bool want_text = capturing();
+#endif
     if (want_text != text_input) {
         if (want_text) SDL_StartTextInput(w);
         else SDL_StopTextInput(w);

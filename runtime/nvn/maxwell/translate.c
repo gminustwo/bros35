@@ -24,6 +24,7 @@
 
 uint64_t maxwell_gmem_base, maxwell_gmem_size;
 bool maxwell_gmem_window;
+bool maxwell_no_int64;
 bool maxwell_clip_distances;
 const uint8_t *maxwell_dbg_code;
 uint32_t maxwell_dbg_pc;
@@ -1552,8 +1553,12 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
     } else if (OPM(0x1c00000000000000ull, 0xfe00000000000000ull)) {  // IADD32I (CC bit 52, X bit 53)
         bool wcc = bits(w, 52, 1), x = bits(w, 53, 1);
         if (wcc || x) c->uses_cc = true;
-        sp(&c->body, "    { ulong sum = ulong(%s%s) + ulong(0x%08xu)%s;%s\n", bits(w, 56, 1) ? "-" : "", R(a), (uint32_t)bits(w, 20, 32),
-           x ? " + ulong(cc)" : "", wcc ? " cc = uint(sum >> 32) & 1u;" : "");
+        if (c->glsl && maxwell_no_int64)
+            sp(&c->body, "    { uint cy; uint sum = add3c(%s%s, 0x%08xu, 0u, %s, cy);%s\n", bits(w, 56, 1) ? "-" : "", R(a),
+               (uint32_t)bits(w, 20, 32), x ? "cc" : "0u", wcc ? " cc = cy;" : "");
+        else
+            sp(&c->body, "    { ulong sum = ulong(%s%s) + ulong(0x%08xu)%s;%s\n", bits(w, 56, 1) ? "-" : "", R(a), (uint32_t)bits(w, 20, 32),
+               x ? " + ulong(cc)" : "", wcc ? " cc = uint(sum >> 32) & 1u;" : "");
         if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = uint(sum);\n", d); }
         sp(&c->body, "    }\n");
     } else if (OPM(0x5cc0000000000000ull, 0xfff0000000000000ull) || OPM(0x4cc0000000000000ull, 0xfff0000000000000ull) ||
@@ -1561,9 +1566,14 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         bool wcc3 = bits(w, 47, 1), x3 = bits(w, 48, 1);
         if (wcc3 || x3) {  // carry in/out (64-bit address math)
             c->uses_cc = true;
-            sp(&c->body, "    { ulong sum = ulong(%s%s) + ulong(%s%s) + ulong(%s%s)%s;\n", bits(w, 51, 1) ? "-" : "", R(a),
-               bits(w, 50, 1) ? "-" : "", B(false), bits(w, 49, 1) ? "-" : "", R((int)bits(w, 39, 8)), x3 ? " + ulong(cc)" : "");
-            if (wcc3) sp(&c->body, "      cc = uint(sum >> 32) & 1u;\n");
+            bool half = c->glsl && maxwell_no_int64;
+            if (half)
+                sp(&c->body, "    { uint cy; uint sum = add3c(%s%s, %s%s, %s%s, %s, cy);\n", bits(w, 51, 1) ? "-" : "", R(a),
+                   bits(w, 50, 1) ? "-" : "", B(false), bits(w, 49, 1) ? "-" : "", R((int)bits(w, 39, 8)), x3 ? "cc" : "0u");
+            else
+                sp(&c->body, "    { ulong sum = ulong(%s%s) + ulong(%s%s) + ulong(%s%s)%s;\n", bits(w, 51, 1) ? "-" : "", R(a),
+                   bits(w, 50, 1) ? "-" : "", B(false), bits(w, 49, 1) ? "-" : "", R((int)bits(w, 39, 8)), x3 ? " + ulong(cc)" : "");
+            if (wcc3) sp(&c->body, half ? "      cc = cy;\n" : "      cc = uint(sum >> 32) & 1u;\n");
             if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = uint(sum);\n", d); }
             sp(&c->body, "    }\n");
         } else {
@@ -1857,7 +1867,8 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         bool right = (w >> 56) == 0x5c || (w >> 57) == (0x38 >> 1);
         const char *sh = ((w >> 60) == 3) ? B(false) : R((int)bits(w, 20, 8));
         const char *hi = R((int)bits(w, 39, 8));
-        if (right) sprintf(t, "uint((((ulong(%s) << 32) | ulong(%s)) >> (%s & 31u)))", hi, R(a), sh);
+        if (c->glsl && maxwell_no_int64) sprintf(t, "%s(%s, %s, %s & 31u)", right ? "shf_r" : "shf_l", hi, R(a), sh);
+        else if (right) sprintf(t, "uint((((ulong(%s) << 32) | ulong(%s)) >> (%s & 31u)))", hi, R(a), sh);
         else sprintf(t, "uint((((ulong(%s) << 32) | ulong(%s)) << (%s & 31u)) >> 32)", hi, R(a), sh);
         set_reg(c, d, t);
     } else if (OPM(0xeed0000000000000ull, 0xfff8000000000000ull) || OPM(0xeed8000000000000ull, 0xfff8000000000000ull)) {  // LDG / STG
@@ -1874,7 +1885,12 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         // renderer's window onto the heap with maxwell_gmem_window (exec.c gmem_info: on macOS only the part holding
         // the game's memory pools, where the heap is too large for one allocation its top - gbase), else the heap from
         // maxwell_gmem_base
-        if (c->glsl && maxwell_gmem_window)
+        if (c->glsl && maxwell_no_int64) {  // (ga, gi: 32 bits - the heap is under 4 GB)
+            sp(&c->body, "    { uint ga; bool ok = heap_addr(%s, %s, %d, uvec2(0x%xu, 0x%xu), ga);", R(a), wide && a != RZ ? R(a + 1) : "0u",
+               (int)off, (uint32_t)maxwell_gmem_base, (uint32_t)(maxwell_gmem_base >> 32));
+            if (maxwell_gmem_window) sp(&c->body, " uint gi = ga - gbase.x; ok = ok && ga >= gbase.x && gi < gbase.y;\n");
+            else sp(&c->body, " uint gi = ga; ok = ok && ga < 0x%xu;\n", (uint32_t)maxwell_gmem_size);
+        } else if (c->glsl && maxwell_gmem_window)
             sp(&c->body, "    { ulong ga = %s - 0x%llxul; ulong gi = ga - ulong(gbase.x); bool ok = gi < ulong(gbase.y);\n", addr,
                (unsigned long long)maxwell_gmem_base);
         else if (c->glsl)
@@ -2182,7 +2198,7 @@ static void glsl_rewrite(Ctx *c, Str *o, const char *src) {
         if (*p >= '0' && *p <= '9') {  // number (0x..u, 1.0f, ...)
             const char *e = p;
             while (id_char(*e) || *e == '.') e++;
-            sp(o, "%.*s", (int)(e - p), p);
+            sp(o, "%.*s", (int)(e - p) - (maxwell_no_int64 && e - p > 2 && e[-1] == 'l' && e[-2] == 'u'), p);  // (3ul: 3u)
             p = e;
             continue;
         }
@@ -2289,6 +2305,16 @@ static const char glsl_prelude[] =
     "uint hpack(vec2 r, uint merge, uint old) { if (merge == 1u) return floatBitsToUint(r.x); uint lo = packHalf2x16(vec2(r.x, 0.0f)), hi = packHalf2x16(vec2(r.y, 0.0f)); if (merge == 2u) return (old & 0xFFFF0000u) | lo; if (merge == 3u) return (old & 0xFFFFu) | (hi << 16); return lo | (hi << 16); }\n"
     "uint prmt(uint a, uint b, uint sel) { uint r = 0u; for (uint i = 0u; i < 4u; i++) { uint s = (sel >> (i * 4u)) & 7u; uint bt = s < 4u ? (a >> (s * 8u)) & 0xFFu : (b >> ((s - 4u) * 8u)) & 0xFFu; r |= bt << (i * 8u); } return r; }\n";
 
+// (maxwell_no_int64) after the prelude - not in it: its text is part of every shader's cache key
+static const char glsl_no_int64[] =
+    "uint add3c(uint a, uint b, uint c, uint ci, out uint cy) { uint c0, c1, c2; uint s = uaddCarry(a, b, c0); s = uaddCarry(s, c, c1);"
+    " s = uaddCarry(s, ci, c2); cy = (c0 + c1 + c2) & 1u; return s; }\n"
+    "uint shf_r(uint hi, uint lo, uint n) { return n == 0u ? lo : (lo >> n) | (hi << (32u - n)); }\n"
+    "uint shf_l(uint hi, uint lo, uint n) { return n == 0u ? hi : (hi << n) | (lo >> (32u - n)); }\n"
+    // the address hi:lo + off (signed) as an offset from base; false: 4 GB or more past it, or before it
+    "bool heap_addr(uint lo, uint hi, int off, uvec2 base, out uint ga) { uint c, b; uint l = uaddCarry(lo, uint(off), c);"
+    " uint h = hi + (off < 0 ? 0xFFFFFFFFu : 0u) + c; ga = usubBorrow(l, base.x, b); return h - base.y - b == 0u; }\n";
+
 static const char *glsl_sampler_type(const ShaderTexture *t) {
     static const char *const names[][2] = {
         {"sampler1D", "sampler1DShadow"}, {"sampler2D", "sampler2DShadow"}, {"sampler3D", "sampler3D"},
@@ -2335,6 +2361,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
            tex_arrays ? "#extension GL_EXT_nonuniform_qualifier : require\n" : "", glsl_prelude + strlen("#version 460\n"));
     else if (!(lib && stage == STAGE_GEOMETRY))  // (gs_lib: inside the host's source, after its prelude)
         sp(&s, "%s", glsl_prelude);
+    if (maxwell_no_int64 && !(lib && stage == STAGE_GEOMETRY)) sp(&s, "%s", glsl_no_int64);
     for (int i = 0; i < 18; i++) {
         if (!(info->cbuf_mask & (1u << i))) continue;
         uint32_t n = info->cbuf_size[i] / 16;

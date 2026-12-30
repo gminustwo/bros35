@@ -223,6 +223,20 @@ void plat_init(void) {
     if (ext && *ext) {
         setenv("LARECOMP_DATA_ROOT", ext, 0);
         posix_log_to_file(getenv("LARECOMP_DATA_ROOT"));
+        // (test) the LARECOMP_... switches: an app has no command line or environment of its own, so they're read from
+        // bros35.env in the data root, one NAME=value a line
+        char path[1100], line[17000];
+        snprintf(path, sizeof path, "%s/bros35.env", ext);
+        FILE *f = fopen(path, "r");
+        while (f && fgets(line, sizeof line, f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char *eq = strchr(line, '=');
+            if (!eq || strncmp(line, "LARECOMP_", 9)) continue;
+            *eq = 0;
+            setenv(line, eq + 1, 1);
+            fprintf(stderr, "[start] bros35.env: %s=%s\n", line, eq + 1);
+        }
+        if (f) fclose(f);
     }
     return;
 #endif

@@ -579,6 +579,30 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra
 
 void renderer_submit(void) { vk_submit_extra(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE); }
 
+// Command lists in one submission. The game hands over ~24 lists a frame, most of them drawing on into the same
+// targets. Each as a submission of its own costs little on a computer, but a phone's GPU draws in tiles: every one
+// ended the render pass, stored the whole image and loaded it again, and the 8 submission slots left the CPU waiting for
+// the GPU at each (Galaxy S23+: 24 waits, 10 ms a frame). So there a list's work stays open for the next one's, until
+// something needs it on the GPU: a fence, a flush or finish of the queue (runtime/nvn/objects.c), the present, or a
+// full ring. LARECOMP_VK_MERGE=0 / 1: off / on whatever the device.
+static bool merge_lists(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_VK_MERGE");
+#ifdef __ANDROID__
+        on = !e || atoi(e) != 0;
+#else
+        on = e && atoi(e) != 0;
+#endif
+    }
+    return on;
+}
+static bool list_fence;  // the list running holds a fence: submitted at its end, or a wait for it might never end
+// (the queue's thread) work left open by merge_lists goes to the GPU
+void renderer_submit_merged(void) {
+    if (merge_lists()) renderer_submit();
+}
+
 void renderer_flush(void) {
     renderer_submit();
     if (!wait_why) wait_why = "flush";
@@ -2010,6 +2034,7 @@ static void translate_program(void *arg) {
     maxwell_gmem_base = HEAP_BASE;
     maxwell_gmem_size = HEAP_MAX;
     maxwell_gmem_window = gmem_windowed();
+    maxwell_no_int64 = !g_vk.int64;
     maxwell_clip_distances = g_vk.clip_distance && !getenv("LARECOMP_NO_CLIP_DISTANCE");  // ((test) off: as before)
     pthread_mutex_lock(&translate_lock);
     p->vi = maxwell_translate((const uint8_t *)(uintptr_t)p->code[0], p->cmax[0], STAGE_VERTEX, &p->vkey);
@@ -4774,6 +4799,7 @@ static CsProg *compute_program(NvnProgram *np) {
     maxwell_gmem_base = HEAP_BASE;
     maxwell_gmem_size = HEAP_MAX;
     maxwell_gmem_window = gmem_windowed();
+    maxwell_no_int64 = !g_vk.int64;
     ShaderKey k = {0};
     k.glsl = 1;
     pthread_mutex_lock(&translate_lock);
@@ -7373,6 +7399,7 @@ static void exec_list(uint64_t handle, int depth) {
             if (fence_flush) renderer_flush();
             extern void nvn_sync_set_seq(uint64_t guest, uint64_t seq);
             if (r->x[1]) nvn_sync_set_seq(r->x[1], renderer_fence_seq());
+            list_fence = true;
             break;
         }
         case CMD_REPORT_COUNTER: {
@@ -7486,11 +7513,13 @@ void backend_execute(uint64_t handle) {
     test_freeze();
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     PROF_T0();
+    list_fence = false;
+    if (merge_lists()) guest_copy_flush();  // (buffer copies are shared within a list, as when each was a submission)
     exec_list(handle, 0);
     PROF_ADD(prof_exec);
     if (prof) cum_exec += SDL_GetTicksNS() - prof_t0_;
     static int sync_submit = -1;
     if (sync_submit < 0) sync_submit = getenv("LARECOMP_SYNC_SUBMIT") ? 1 : 0;
     if (sync_submit) renderer_flush();
-    else renderer_submit();
+    else if (!merge_lists() || list_fence) renderer_submit();
 }
