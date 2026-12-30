@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // (SetKeyOwner)
 #include "option_rows.h"
+#include "menu.h"
 #include "osk.h"
 #include "theme.h"
 #include "imgui_impl_vulkan.h"
@@ -62,8 +63,6 @@ static const uint8_t BUILD_ID[8] = {0xef, 0x1e, 0x5e, 0xa4, 0x17, 0x1b, 0x94, 0x
 #define LARECOMP_VERSION "v1.0.4"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
-// The start screen's BUY ME A COFFEE: the page where players can support the project (the README's badge)
-#define SUPPORT_URL "https://buymeacoffee.com/rengar"
 
 // "Alpha 1" / "Beta 2" / "Version 1.0.0"
 static std::string tag_label(const std::string &t) {
@@ -1851,7 +1850,7 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::SetCursorPosX(x0);
                 if (menu_item("BUY ME A COFFEE", true)) {  // (supporting the project, as the README's badge links it)
                     fprintf(stderr, "[launcher] opening Buy Me a Coffee\n");
-                    SDL_OpenURL(SUPPORT_URL);
+                    SDL_OpenURL(BROS35_SUPPORT_URL);
                 }
                 ImGui::SetCursorPosX(x0);
                 if (menu_item("QUIT", true)) exit(0);

@@ -1274,6 +1274,7 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, v
 // grid, rounded corners, a glowing gold frame and a fainter one inside it; the title in the middle between two lines,
 // and a close X in the corner. Drawn into the current window (its background
 // left clear); true when the X was clicked.
+static float g_header_left;  // (menu_render: the room its coffee button takes at the left, 0 none)
 bool menu_window_header(float scale, ImFont *title_font) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     {
@@ -1294,7 +1295,7 @@ bool menu_window_header(float scale, ImFont *title_font) {
         ImVec2 ta = ImGui::GetItemRectMin(), tb = ImGui::GetItemRectMax();
         float y = (ta.y + tb.y) * 0.5f, gap = 26 * scale, wx = ImGui::GetWindowPos().x, edge = 96 * scale;
         ImU32 lc = theme::u32(theme::mp_line, 0.8f);
-        dl->AddLine(ImVec2(wx + edge, y), ImVec2(ta.x - gap, y), lc, 2 * scale);  // (with a bracket at the title)
+        dl->AddLine(ImVec2(wx + fmaxf(edge, g_header_left), y), ImVec2(ta.x - gap, y), lc, 2 * scale);  // (with a bracket at the title)
         dl->AddLine(ImVec2(ta.x - gap, y - 9 * scale), ImVec2(ta.x - gap, y + 9 * scale), lc, 2 * scale);
         dl->AddLine(ImVec2(tb.x + gap, y), ImVec2(wx + ww - edge, y), lc, 2 * scale);
         dl->AddLine(ImVec2(tb.x + gap, y - 9 * scale), ImVec2(tb.x + gap, y + 9 * scale), lc, 2 * scale);
@@ -1313,6 +1314,79 @@ bool menu_window_header(float scale, ImFont *title_font) {
     dl->AddLine(ImVec2(p.x + m, p.y + m), ImVec2(p.x + bx - m, p.y + bx - m), col, t);
     dl->AddLine(ImVec2(p.x + bx - m, p.y + m), ImVec2(p.x + m, p.y + bx - m), col, t);
     return close;
+}
+
+// The menu's Buy Me a Coffee button, in its top left corner on every page (user 2026-12-29): a yellow pill with a cup.
+// `at`: the header's left end. By touch, by mouse, and with a controller up from the tabs.
+static const char k_coffee[] = "Buy Me a Coffee";
+static float coffee_width(float scale) { return ImGui::CalcTextSize(k_coffee).x + 78 * scale; }
+static void coffee_button(ImVec2 at, float scale) {
+    ImVec2 keep = ImGui::GetCursorScreenPos(), size(coffee_width(scale), 46 * scale);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool pressed = ImGui::InvisibleButton("##coffee", size, ImGuiButtonFlags_EnableNav);
+    ImGui::PopStyleColor();
+    bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImU32 dark = IM_COL32(48, 28, 12, 255), yellow = hot ? IM_COL32(255, 236, 110, 255) : IM_COL32(255, 221, 0, 255);
+    ImVec2 b(at.x + size.x, at.y + size.y);
+    theme::box_fill(dl, at, b, size.y * 0.5f, yellow);
+    if (hot) theme::box_line(dl, at, b, size.y * 0.5f, IM_COL32(255, 255, 255, 255), 2.5f * scale);
+    // the cup, its handle and the steam
+    float x = at.x + 22 * scale, y = at.y + 19 * scale, w = 20 * scale, h = 16 * scale, t = 2.6f * scale;
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), dark, 6 * scale, ImDrawFlags_RoundCornersBottom);
+    dl->AddCircle(ImVec2(x + w, y + h * 0.42f), 5 * scale, dark, 0, t);
+    for (int i = 0; i < 2; i++) {
+        float sx = x + (6 + 8 * i) * scale;
+        dl->AddBezierCubic(ImVec2(sx, y - 3 * scale), ImVec2(sx - 4 * scale, y - 6 * scale), ImVec2(sx + 4 * scale, y - 8 * scale),
+                           ImVec2(sx, y - 11 * scale), dark, 2 * scale);
+    }
+    ImVec2 ts = ImGui::CalcTextSize(k_coffee);
+    dl->AddText(ImVec2(at.x + 56 * scale, at.y + (size.y - ts.y) * 0.5f), dark, k_coffee);
+    ImGui::SetCursorScreenPos(keep);
+    if (pressed) {
+        LOG("[menu] opening Buy Me a Coffee\n");
+        if (!SDL_OpenURL(BROS35_SUPPORT_URL)) LOG("[menu] Buy Me a Coffee didn't open: %s\n", SDL_GetError());
+    }
+}
+
+// The on-screen buttons of a course (runtime/hle/touchpad.c), see-through so the game shows under them; pressed ones light
+static void touch_controls_draw(const TouchControl *c) {
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    float s = c[TOUCH_PAD].r / 180;
+    const ImU32 ring = IM_COL32(255, 205, 60, 190), white = IM_COL32(255, 255, 255, 215);
+    auto disc = [&](const TouchControl &b, ImU32 fill, ImU32 lit) {
+        dl->AddCircleFilled(ImVec2(b.x, b.y), b.r, b.down ? lit : fill, 64);
+        dl->AddCircle(ImVec2(b.x, b.y), b.r, b.down ? IM_COL32(255, 255, 255, 240) : ring, 64, 4 * s);
+    };
+    auto label = [&](const TouchControl &b, const char *t, float px, ImU32 col) {
+        ImVec2 z = g_menu_font_big->CalcTextSizeA(px, FLT_MAX, 0, t);
+        dl->AddText(g_menu_font_big, px, ImVec2(b.x - z.x / 2 + 2 * s, b.y - z.y / 2 + 2 * s), IM_COL32(0, 0, 0, 150), t);
+        dl->AddText(g_menu_font_big, px, ImVec2(b.x - z.x / 2, b.y - z.y / 2), col, t);
+    };
+    const TouchControl &p = c[TOUCH_PAD];
+    disc(p, IM_COL32(20, 24, 60, 90), IM_COL32(20, 24, 60, 90));
+    static const int dirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (auto &d : dirs) {  // (an arrow each way)
+        bool on = d[0] ? p.dx == d[0] : p.dy == d[1];
+        float ax = (float)d[0], ay = (float)d[1], tip = p.r * 0.86f, back = p.r * 0.50f, half = p.r * 0.24f;
+        ImVec2 t(p.x + ax * tip, p.y + ay * tip), l(p.x + ax * back - ay * half, p.y + ay * back + ax * half),
+               r(p.x + ax * back + ay * half, p.y + ay * back - ax * half);
+        dl->AddTriangleFilled(t, l, r, on ? IM_COL32(255, 221, 0, 250) : white);
+    }
+    disc(c[TOUCH_JUMP], IM_COL32(170, 30, 20, 120), IM_COL32(235, 60, 40, 215));
+    label(c[TOUCH_JUMP], "JUMP", 40 * s, white);
+    disc(c[TOUCH_RUN], IM_COL32(30, 110, 40, 120), IM_COL32(50, 180, 65, 215));
+    label(c[TOUCH_RUN], "RUN", 40 * s, white);
+    const TouchControl &q = c[TOUCH_ITEM];  // (a ? block: the item roulette)
+    float h = q.r * 0.56f;
+    disc(q, IM_COL32(20, 24, 60, 110), IM_COL32(60, 70, 160, 215));
+    dl->AddRectFilled(ImVec2(q.x - h, q.y - h), ImVec2(q.x + h, q.y + h), IM_COL32(232, 150, 30, q.down ? 255 : 200), 8 * s);
+    label(q, "?", 58 * s, white);
+    const TouchControl &z = c[TOUCH_PAUSE];
+    disc(z, IM_COL32(20, 24, 60, 130), IM_COL32(60, 70, 160, 230));
+    for (int i = -1; i <= 1; i += 2)
+        dl->AddRectFilled(ImVec2(z.x + (i * 9 - 5) * s, z.y - 16 * s), ImVec2(z.x + (i * 9 + 5) * s, z.y + 16 * s), white, 2 * s);
 }
 
 // A notice at the top of the screen for a few seconds (any thread): e.g. "sign in to play online"
@@ -1407,7 +1481,11 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::PushFont(g_menu_font);
         // (B / Esc close it too. "Title screen" - rt_request_reboot(RT_REBOOT_TITLE) - is to find a new home; user
         // 2026-10-11.)
+        ImVec2 corner = ImGui::GetCursorScreenPos();
+        g_header_left = corner.x - ImGui::GetWindowPos().x + coffee_width(scale) + 22 * scale;
         if (menu_window_header(scale, g_font_big)) set_open(false);
+        g_header_left = 0;  // (the start screen's Settings has the header too, and its own BUY ME A COFFEE)
+        coffee_button(corner, scale);
 
         bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the
         tabs_body(scale, true, NULL);                                                                          //  pages run)
