@@ -1,13 +1,28 @@
 # bros35 on Android (experimental)
 
 **Status:** the Android build (arm64-v8a; Vulkan 1.3, so Android 13+ in practice) is part of each release as
-`bros35-<version>-android.apk`, but hasn't been tried on a phone yet. Expect a phone not to boot the first time: the
-log says why.
+`bros35-<version>-android.apk`. It has been played on one phone, a Galaxy S23+ (Snapdragon 8 Gen 2, Adreno 740): 60 fps
+at the screen's own 2340x1080 in the menus, the courses and a 35-player bot battle, with a longer frame (20-40 ms) now
+and then. Other phones and graphics chips are untried; if yours doesn't start, the log says why.
 
 What's there: the runtime as `libmain.so` in an APK (SDL3's Java activity around it), with SDL3, FFmpeg and shaderc
 built for Android. What isn't: the start screen's setup (it builds the game code with zig, which a phone can't run) -
-the game code library is built on a computer for now and copied over with the game files - and touch controls (a
-controller or, in an emulator, the keyboard).
+the game code library is built on a computer for now and copied over with the game files.
+
+35-Player Battle works there as on a computer, on a bros35 server and against bots. (Not in the releases up to v1.0.4:
+their APK could make no connections, not even to the bots' server inside the app.) There is no OpenSSL in the APK:
+nothing bros35 connects to uses TLS (`runtime/services/ssl.c`).
+
+## Controls
+
+- **The game's menus take taps**: a menu entry, a course, a start item, an icon, a page tab or a button prompt at the
+  bottom (hold the ones that want holding). Lists scroll by dragging.
+- **In a course** there are on-screen buttons: a pad to move with, Jump, Run (it stays held while the thumb rolls on to
+  Jump), the ? block for the item roulette, and Pause. In a battle, a tap on the cross at the top picks who your enemies
+  go to. They go away while a controller or keyboard is used and come back with a touch; the Controls page of the
+  settings turns them off.
+- **The round button at the top left** opens the port's settings; Android's Back closes them.
+- A controller works as on a computer.
 
 ## Building (Windows: MSYS2 UCRT64 shell; macOS / Linux: a terminal)
 
