@@ -114,6 +114,9 @@ static int resolve_set(void) {
     if (s > ICONS_AUTO && s < ICONS_COUNT) return s;
     extern int input_pad_type(void);
     int d = g_dev;
+#ifdef __ANDROID__
+    if (d < 0) d = GLYPH_DEV_PAD;  // (a phone has no keyboard: the game's own icons until something else is used)
+#endif
     if (d < 0) d = input_pad_type() >= 0 ? GLYPH_DEV_PAD : GLYPH_DEV_KEYS;  // (nothing pressed yet: a controller if one is there)
     return d == GLYPH_DEV_KEYS ? ICONS_KEYBOARD : d == GLYPH_DEV_WII ? ICONS_WII : pad_set();
 }

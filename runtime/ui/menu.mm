@@ -30,6 +30,7 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 #include "../paths.h"
 #include "../mods.h"
 #include "../hle/atmocheats.h"
+#include "../hle/touchpad.h"
 #include "../discord.h"
 }
 #include "../savesync.h"
@@ -187,8 +188,103 @@ static void overlay_key(ImGuiKey k, bool down, void *) {
     push(q);
 }
 
+#ifdef __ANDROID__
+// ---- Touch: the overlay menu with fingers, and a button to open it with
+// A phone has no F1 key and often no controller: any touch shows a small round button in the top left corner for a few
+// seconds, and that opens the menu. In the menu a tap is a click; a finger moved up or down scrolls (ImGui knows only the
+// mouse wheel), moved sideways it drags (the sliders). SDL's own mouse for the finger is left out: it would press at once,
+// and a scroll that began on a button would press it.
+static constexpr float TOUCH_BTN_AT = 70, TOUCH_BTN_R = 38, TOUCH_BTN_HIT = 70;  // (at 1080 lines)
+static constexpr Uint64 TOUCH_BTN_MS = 5000;
+static std::atomic<Uint64> g_touch_ms{0};  // the last touch (SDL_GetTicks), 0: none yet
+extern "C" bool vk_window_size(float *w, float *h);  // runtime/nvn/vulkan/device.c
+extern "C" void input_press_back(void);              // runtime/hle/input.c
+
+static void touch_mouse(int kind, float x, float y, bool down) {
+    QEvent q = {};
+    q.kind = (decltype(q.kind))kind, q.x = x, q.y = y, q.down = down;
+    push(q);
+}
+
+static bool touch_menu_event(const SDL_Event *e) {
+    static SDL_FingerID finger;  // the one the menu follows (0: none); others do nothing
+    static bool opened_menu, scroll, drag;
+    static float x0, y0, last_y;
+    float w, h;
+    if (!vk_window_size(&w, &h)) return false;
+    float s = fmaxf(h / 1080, 0.45f), x = e->tfinger.x * w, y = e->tfinger.y * h;
+    Uint64 now = SDL_GetTicks(), before = g_touch_ms.exchange(now);
+    bool up = e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED;
+    if (e->type == SDL_EVENT_FINGER_DOWN) {
+        if (!capturing()) {
+            if (!before || now - before > TOUCH_BTN_MS || hypotf(x - TOUCH_BTN_AT * s, y - TOUCH_BTN_AT * s) > TOUCH_BTN_HIT * s)
+                return false;  // the game's (runtime/hle/touch.c)
+            LOG("[menu] opened by touch\n");
+            set_open(true);
+            finger = e->tfinger.fingerID, opened_menu = true;
+            return true;
+        }
+        if (finger) return true;
+        finger = e->tfinger.fingerID, opened_menu = scroll = drag = false;
+        x0 = x, y0 = last_y = y;
+        touch_mouse(QEvent::MOUSE_POS, x, y, false);
+        return true;
+    }
+    if (!finger || e->tfinger.fingerID != finger) return capturing();
+    if (up) finger = 0;
+    if (opened_menu) return true;  // (the touch that opened the menu does nothing in it)
+    if (!up) {
+        if (!scroll && !drag && hypotf(x - x0, y - y0) > 18 * s) {
+            if (fabsf(y - y0) > fabsf(x - x0)) scroll = true;
+            else drag = true, touch_mouse(QEvent::MOUSE_BUTTON, 0, 0, true);
+        }
+        if (scroll) touch_mouse(QEvent::WHEEL, 0, (y - last_y) / (5 * 34 * s), false), last_y = y;  // (a step: 5 lines of 34 px)
+        if (drag) touch_mouse(QEvent::MOUSE_POS, x, y, false);
+        return true;
+    }
+    if (!scroll && !drag && e->type == SDL_EVENT_FINGER_UP) touch_mouse(QEvent::MOUSE_BUTTON, 0, 0, true);  // a tap
+    if (!scroll) touch_mouse(QEvent::MOUSE_BUTTON, 0, 0, false);
+    touch_mouse(QEvent::MOUSE_POS, -FLT_MAX, -FLT_MAX, false);  // (nothing stays lit under a finger that's gone)
+    return true;
+}
+
+// How visible the button is, 0..1 (fading out in its last second)
+static float touch_button_alpha(void) {
+    Uint64 at = g_touch_ms.load(), now = SDL_GetTicks();
+    if (!at || capturing() || now - at >= TOUCH_BTN_MS) return 0;
+    Uint64 left = TOUCH_BTN_MS - (now - at);
+    return left >= 1000 ? 1.0f : left / 1000.0f;
+}
+static void touch_button_draw(float s, float alpha) {
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImVec2 c(TOUCH_BTN_AT * s, TOUCH_BTN_AT * s);
+    dl->AddCircleFilled(c, TOUCH_BTN_R * s, IM_COL32(20, 24, 60, (int)(170 * alpha)));
+    dl->AddCircle(c, TOUCH_BTN_R * s, IM_COL32(255, 205, 60, (int)(230 * alpha)), 0, 3 * s);
+    for (int i = -1; i <= 1; i++)
+        dl->AddRectFilled(ImVec2(c.x - 17 * s, c.y + (i * 12 - 2.5f) * s), ImVec2(c.x + 17 * s, c.y + (i * 12 + 2.5f) * s),
+                          IM_COL32(255, 255, 255, (int)(240 * alpha)), 2.5f * s);
+}
+#endif
+
 bool menu_handle_event(const SDL_Event *e) {
     static bool back_down, start_down, ls_down, rs_down, z_down;
+#ifdef __ANDROID__
+    switch (e->type) {
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+        if (e->type == SDL_EVENT_FINGER_DOWN) g_last_pad = false;
+        return touch_menu_event(e);
+    case SDL_EVENT_MOUSE_MOTION: if (e->motion.which == SDL_TOUCH_MOUSEID) return true; break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: if (e->button.which == SDL_TOUCH_MOUSEID) return true; break;
+    case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
+        if (e->key.scancode != SDL_SCANCODE_AC_BACK) break;
+        if (e->type == SDL_EVENT_KEY_UP || e->key.repeat) return true;
+        if (g_kbd.load() == 1) g_kbd = 3;
+        else if (g_open.load()) overlay_key(ImGuiKey_Escape, true, NULL), overlay_key(ImGuiKey_Escape, false, NULL);
+        else input_press_back();
+        return true;
+    default: break;
+    }
+#endif
     if (g_open.load() && bind_capture_event(e)) return true;  // Controls tab waiting for a new binding: it takes the press
     if (e->type == SDL_EVENT_KEY_DOWN) g_last_pad = false;
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) g_last_pad = true;
@@ -315,6 +411,9 @@ void menu_apply_window_requests(void *win) {
     SDL_Window *w = (SDL_Window *)win;
     g_pixel_density = SDL_GetWindowPixelDensity(w);
     static bool text_input;
+#ifdef __ANDROID__
+    bool want_text = g_kbd.load() == 1 ? !g_last_pad.load() : g_text_busy.load();  // (it brings up the phone's keyboard)
+#else
     bool want_text = capturing();
     if (want_text != text_input) {
         if (want_text) SDL_StartTextInput(w);
@@ -427,7 +526,20 @@ static void drain_events(ImGuiIO &io) {
     std::vector<QEvent> ev;
     ev.swap(q_events);
     pthread_mutex_unlock(&q_lock);
-    for (const QEvent &q : ev) {
+    bool moved = false;
+    for (size_t i = 0; i < ev.size(); i++) {
+        const QEvent &q = ev[i];
+#ifdef __ANDROID__
+        // A tap can move the mouse and click in one frame, but ImGui's tabs take a click only where the mouse was the
+        // frame before: the click (and what follows it) waits for the next frame
+        if (q.kind == QEvent::MOUSE_BUTTON && q.down && moved) {
+            pthread_mutex_lock(&q_lock);
+            q_events.insert(q_events.begin(), ev.begin() + (long)i, ev.end());
+            pthread_mutex_unlock(&q_lock);
+            break;
+        }
+#endif
+        moved |= q.kind == QEvent::MOUSE_POS;
         switch (q.kind) {
         case QEvent::KEY: io.AddKeyEvent(q.key, q.down); break;
         case QEvent::ANALOG: io.AddKeyAnalogEvent(q.key, q.value > 0.1f, q.value); break;
@@ -1006,6 +1118,17 @@ static void sticks_section(void) {
 }
 
 static void tab_about(void) {
+#ifdef __ANDROID__
+    header("On-screen buttons");
+    {
+        static const char *const names[] = {"Off", "While no controller is used"};
+        int on = g_settings.touch_buttons;
+        if (choice("In a course", &on, names, 2)) g_settings.touch_buttons = on != 0, settings_save();
+    }
+    hint("A pad to move with, Jump, Run (it stays held while your thumb rolls on to Jump), the ? block for the item roulette "
+         "and Pause. In a battle, tap the cross at the top to choose who your enemies go to. They go away when you use a "
+         "controller and come back when you touch the screen. The menus always take taps.");
+#endif
     header("System language");
     {
         // what the game is told the console's language is: its text follows this (runtime/settings.c)
@@ -1409,7 +1532,14 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     pthread_mutex_lock(&g_notice_lock);
     if (SDL_GetTicks() / 1000.0 < g_notice_until) snprintf(notice, sizeof notice, "%s", g_notice);
     pthread_mutex_unlock(&g_notice_lock);
-    if (!open && !kbd && !g_settings.show_fps && !notice[0]) {
+#ifdef __ANDROID__
+    float touch_btn = touch_button_alpha();
+#else
+    const float touch_btn = 0;
+#endif
+    TouchControl controls[TOUCH_CONTROLS];
+    bool touch_controls = !open && !kbd && touchpad_controls(controls);
+    if (!open && !kbd && !g_settings.show_fps && !notice[0] && touch_btn <= 0 && !touch_controls) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         return;
     }
@@ -1458,6 +1588,9 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
 #endif
         ImGui::End();
     }
+#ifdef __ANDROID__
+    if (touch_btn > 0) touch_button_draw(scale, touch_btn);
+#endif
     if (notice[0] && !open) {
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 40 * scale), 0, ImVec2(0.5f, 0));
         ImGui::SetNextWindowBgAlpha(0.85f);
@@ -1500,6 +1633,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         osk_draw(g_font_big, scale);  // (a text field activated with the controller)
     }
 
+    if (touch_controls) touch_controls_draw(controls);
     if (kbd) keyboard_draw(io, scale);
     ImGui::Render();
     g_text_busy = open && ui_text_busy();

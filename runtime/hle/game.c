@@ -845,6 +845,7 @@ void game_hooks_init(void) {  // (each boot, after dispatch_init)
     loader_hooks_init();
     { extern void bots_hooks_init(void); bots_hooks_init(); }  // (runtime/net/bots.c: the bots' messages)
     { extern void playpad_hooks_init(void); playpad_hooks_init(); }  // (runtime/hle/playpad.c: a course's controls)
+    { extern void touch_hooks_init(void); touch_hooks_init(); }      // (runtime/hle/touch.c: the menus by touch)
     // Metroid Prime Remastered's hooks, found by its symbols: Super Mario Bros. 35's main has none (stripped), and
     // guest_sym is fatal for a missing one. Mario 35's own hooks will be by address (tools/patches.py, hle_override).
     if (!loader_find_symbol("_ZN13CGameIOWinMP110FrameBeginER18CArchitectureQueue")) return;

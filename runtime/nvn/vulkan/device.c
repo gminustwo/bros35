@@ -825,6 +825,17 @@ void vk_game_rect(float r[4]) {
     if (r[2] <= 0 || r[3] <= 0) r[0] = r[1] = 0, r[2] = r[3] = 1;  // (nothing presented yet)
 }
 
+// The window in pixels (runtime/hle/touch.c). False before there is one.
+bool vk_window_size(float *w, float *h) {
+    int iw = 0, ih = 0;
+    if (!window || !SDL_GetWindowSizeInPixels(window, &iw, &ih) || iw <= 0 || ih <= 0) return false;
+    *w = (float)iw, *h = (float)ih;
+    return true;
+}
+
+// Pixels to a "point" of the screen (a phone's about 2.8: runtime/hle/touchpad.c sizes its buttons for thumbs)
+float vk_window_density(void) { return window ? SDL_GetWindowDisplayScale(window) : 1; }
+
 void backend_present(NvnTexture *t);
 void backend_represent(void) {
     if (g_last_presented) backend_present(g_last_presented);
@@ -1090,6 +1101,7 @@ void ui_window_init(void) {
     // landscape only (either way up), as the manifest says: SDL otherwise turns a resizable window's activity to any
     // orientation, and a phone held upright rendered the game letterboxed in a 1080x2400 swapchain
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // (Back comes as a key: runtime/ui/menu.mm)
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     int win_w = 1280, win_h = 720;

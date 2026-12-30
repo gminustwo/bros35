@@ -35,6 +35,7 @@ Settings g_settings = {
     .bot_matches = BOTS_AUTO,
     .match_wait = MATCH_WAIT_DEFAULT,
     .discord = true,
+    .touch_buttons = true,
     .deadzone = {0.05f, 0.05f},
     .movie_audio = true,
     .show_fps = false,
@@ -366,6 +367,7 @@ void settings_load(void) {
             settings_fix_player_name(g_settings.player_name, sizeof g_settings.player_name);
         }
         else if (!strcmp(key, "discord_status")) g_settings.discord = atoi(val) != 0;
+        else if (!strcmp(key, "touch_buttons")) g_settings.touch_buttons = atoi(val) != 0;
         else bind_settings_load(key, val);  // bind_pad_* / bind_key_*: runtime/hle/bindings.c
     }
     fclose(f);
@@ -436,6 +438,7 @@ static void write_settings(void *o) {
     put(o, "hdr = %d\nhdr_peak_nits = %d\nhdr_paper_white_nits = %d\nhdr_wide_color = %d\nhdr_hud_brightness = %d\n",
         g_settings.hdr, g_settings.hdr_peak, g_settings.hdr_paper, g_settings.hdr_wide, g_settings.hdr_hud);
     put(o, "discord_status = %d\n", g_settings.discord);
+    put(o, "touch_buttons = %d\n", g_settings.touch_buttons);
     if (g_settings.steam_controller_direct) put(o, "steam_controller_direct = 1\n");  // (written only when set)
     put(o, "upscaler = %s\n", g_settings.upscaler == UPSCALE_BILINEAR ? "bilinear" : g_settings.upscaler == UPSCALE_FSR3 ? "fsr3"
                              : g_settings.upscaler == UPSCALE_FSR4 ? "fsr4" : "fsr1");

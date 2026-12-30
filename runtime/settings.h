@@ -180,6 +180,7 @@ typedef struct {
                            // characters, UTF-8; "Player" by default
     bool discord;        // the Discord app on this computer shows the game on the player's profile: the world, the item
                          // percentage, the time played (runtime/discord.c; Gameplay tab "Discord status", issue #96)
+    bool touch_buttons;  // Android: buttons on the screen in a course while no controller is used (runtime/hle/touchpad.c)
 } Settings;
 
 extern Settings g_settings;
