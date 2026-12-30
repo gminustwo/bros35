@@ -18,7 +18,7 @@ static const GameLibTables *g_tables;
 static char g_error[256];
 
 // The library's id file (<library>.id, written next to it by the build): its GAMELIB_ID, read without loading it - with
-// "-v2" after it for one built for x86-64-v2, which a CPU without AVX2 needs (gamebuild_expected_id)
+// "-v2b" after it for one built for x86-64-v2, which a CPU without AVX2 needs (gamebuild_expected_id)
 static bool id_matches(const char *lib) {
     char path[1100], id[128] = {0};
     snprintf(path, sizeof path, "%s.id", lib);

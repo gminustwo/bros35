@@ -17,6 +17,7 @@
 #include "../nvn/renderer.h"
 #include "../settings.h"
 #include "../input_bind.h"
+#include "touchpad.h"
 #include "wiimote.h"
 
 // runtime/hle/motion.c
@@ -229,6 +230,12 @@ void input_menu_press_a(void) {  // (the game's thread)
     menu_a_to = sampling + 5;
 }
 
+// The phone's Back button or gesture (runtime/ui/menu.mm): back (B) in the game's menus, the pause menu (+) in play
+void input_press_back(void) {
+    if (game_in_play()) input_press_button(BTN_PLUS);
+    else menu_b_from = sampling + 1, menu_b_to = sampling + 5;
+}
+
 static void pointer_used(float dx, float dy, bool click) {
     uint64_t now = SDL_GetTicksNS();
     if (!click && now - capture_changed_ns < 200000000ull) return;
@@ -433,6 +440,7 @@ bool input_user_blocked(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: case SDL_EVENT_TEXT_INPUT: case SDL_EVENT_TEXT_EDITING:
     case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
     case SDL_EVENT_MOUSE_WHEEL:
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
     case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_JOYSTICK_ADDED: case SDL_EVENT_JOYSTICK_AXIS_MOTION:
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN: case SDL_EVENT_JOYSTICK_BUTTON_UP:
@@ -629,6 +637,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F8 && !e->key.repeat) g_pos_save_request = 1;
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && !(e->key.scancode >= SDL_SCANCODE_F1 && e->key.scancode <= SDL_SCANCODE_F12))
             glyphs_note_device(GLYPH_DEV_KEYS);  // (the button icons, on Auto: the runtime's own F keys don't count)
+        if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode < SDL_SCANCODE_MUTE) touchpad_other_device();  // (not a phone's volume keys)
         if (e->key.scancode < SDL_SCANCODE_COUNT) {
             keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
             if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
@@ -644,7 +653,14 @@ void input_handle_event(const SDL_Event *e) {
         }
         recompute_keyboard();
         break;
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: {
+        extern void touch_event(const SDL_Event *e);
+        if (!touchpad_finger(e)) touch_event(e);  // (the on-screen buttons'; else runtime/hle/touch.c: the Switch's touch screen)
+        if (e->type == SDL_EVENT_FINGER_DOWN) glyphs_note_device(GLYPH_DEV_PAD);  // (the game's own icons, not keys)
+        break;
+    }
     case SDL_EVENT_MOUSE_MOTION:
+        if (e->motion.which == SDL_TOUCH_MOUSEID) break;  // (SDL's mouse for a finger: the overlay menu's, not a mouse here)
         if (mouse_captured) {
             mouse_dx += (int64_t)lroundf(e->motion.xrel * 256);
             mouse_dy += (int64_t)lroundf(e->motion.yrel * 256);
@@ -654,6 +670,7 @@ void input_handle_event(const SDL_Event *e) {
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (e->button.which == SDL_TOUCH_MOUSEID) break;
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) glyphs_note_device(GLYPH_DEV_KEYS), back_pending = false;
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT && !mouse_captured &&
             !game_in_play()) {
@@ -694,6 +711,7 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
         if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && abs(e->gaxis.value) > 20000)) {
             glyphs_note_device(GLYPH_DEV_PAD);
+            touchpad_other_device();
             SDL_JoystickID which = e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? e->gaxis.which : e->gbutton.which;
             if ((!pad || SDL_GetGamepadID(pad) != which) && pad_is_open(which)) {  // (another controller picked up)
                 SDL_Gamepad *g = SDL_GetGamepadFromID(which);
@@ -1053,6 +1071,10 @@ static void fill_state(Cpu *c) {
     if (wm_b) glyphs_note_device(GLYPH_DEV_WII), pad_used();
     glyphs_frame();  // (the button icons: what they should show now)
     uint64_t b = menu ? script_buttons : key_buttons | pad_buttons | wm_b | script_buttons;
+    extern uint64_t touch_buttons(void);
+    int tlx = 0, tly = 0, trx = 0, try_ = 0;
+    if (!menu) b |= touch_buttons() | touchpad_buttons(&tlx, &tly, &trx, &try_);  // (runtime/hle/touch.c: a finger on the game's
+                                                                                  //  menus; touchpad.c: the on-screen buttons)
     if (!menu && sampling >= menu_a_from && sampling < menu_a_to) b |= 1ull << BTN_A;  // (a click on a menu item)
     if (!menu && sampling >= menu_b_from && sampling < menu_b_to) b |= 1ull << BTN_B;  // (Left Alt let go: back)
     if (!menu && sampling >= flick_from && sampling < flick_to) b |= 1ull << flick_button;  // (a mouse flick: Spring Ball)
@@ -1062,12 +1084,12 @@ static void fill_state(Cpu *c) {
     extern bool game_map_screen(void);  // runtime/hle/game.c
     bool map_swap = g_settings.swap_map_sticks && game_map_screen();
     int32_t plx = legacy || map_swap ? pad_rx : pad_lx, ply = map_swap ? pad_ry : pad_ly;
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + plx + wm_lx) + script_lx);
-    int32_t ly = clamp_axis((menu ? 0 : key_ly + ply + wm_ly) + script_ly);
+    int32_t lx = clamp_axis((menu ? 0 : key_lx + plx + wm_lx) + script_lx + tlx * 32767);
+    int32_t ly = clamp_axis((menu ? 0 : key_ly + ply + wm_ly) + script_ly + tly * 32767);
     int32_t prx = legacy || map_swap ? pad_lx : flick_takes_stick ? 0 : pad_rx;
     int32_t pry = map_swap ? pad_ly : flick_takes_stick ? 0 : pad_ry;
-    int32_t rx = clamp_axis((menu ? 0 : key_rx + prx + mouse_rx + wm_rx) + script_rx);
-    int32_t ry = clamp_axis((menu ? 0 : key_ry + pry + mouse_ry + wm_ry) + script_ry);
+    int32_t rx = clamp_axis((menu ? 0 : key_rx + prx + mouse_rx + wm_rx) + script_rx + trx * 32767);
+    int32_t ry = clamp_axis((menu ? 0 : key_ry + pry + mouse_ry + wm_ry) + script_ry + try_ * 32767);
     static long stick_log = -2;  // (debug) LARECOMP_LOG_STICKS=<n>: the sticks the game gets, every n-th read
     if (stick_log == -2) stick_log = getenv("LARECOMP_LOG_STICKS") ? atol(getenv("LARECOMP_LOG_STICKS")) : 0;
     if (stick_log > 0 && sampling % stick_log == 0) LOG("[input] sticks %d %d  %d %d\n", lx, ly, rx, ry);

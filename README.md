@@ -221,9 +221,10 @@ distribution's `fuse3` package.
 
 ### Android
 
-The Android build is experimental and hasn't been tried on a phone yet. A phone can't run the setup (it builds the
-game code with a compiler), so the game code is built on a computer and copied over with the game files:
-[docs/android.md](docs/android.md) has the steps. Controls need a controller.
+The Android build is experimental: so far it has been played on one phone, a Galaxy S23+, at 60 fps. A phone can't run
+the setup (it builds the game code with a compiler), so the game code is built on a computer and copied over with the
+game files: [docs/android.md](docs/android.md) has the steps. The menus take taps and the courses have on-screen
+buttons; a controller works too.
 
 ### Starting without the start screen
 

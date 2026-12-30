@@ -1,6 +1,7 @@
 // What the runtime asks about the running game: the renderers' frame logs and the window's framing. Link's
 // Awakening's answers (its level name from PlayerStatus, widescreen framing per room) went with the rest of its game
 // code (git history: runtime/hle/widescreen.c); Metroid Prime Remastered's belong here.
+#include <sched.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -809,9 +810,42 @@ static GuestFn g_crosshair_draw[3];
     static void rt_crosshair_draw##i(Cpu *c) { if (g_settings.crosshair) g_crosshair_draw[i](c); }
 CROSSHAIRS(CROSSHAIR_FN)
 
+// The game's file loader has a reader thread and a decoder thread. The reader passes a file's last block on, then uses
+// the request once more to close the file, and marks it done; the decoder, when it has decoded that block, gives the
+// request's file handler away (its pointer in the request becomes NULL) and only then waits for the mark. A decoder
+// that got there first left the reader with a NULL handler: a crash while starting, now and then, on a phone (its fast
+// and slow cores: 2 of about 20 starts), and on any computer with bad luck. The decoder's loop with that wait first:
+// what it waited for anyway, in the other order.
+#define LOADER_DECODE_LOOP 0x391c70  // (called through its table: hle_override takes)
+static GuestFn g_loader_next, g_loader_decode, g_loader_give, g_loader_queue;
+static bool loader_flag(uint64_t addr) { return __atomic_load_n((const uint8_t *)(uintptr_t)addr, __ATOMIC_ACQUIRE) & 1; }
+static void rt_loader_decode_loop(Cpu *c) {
+    uint64_t self = c->x[0], lr = c->x[30];
+    while (loader_flag(self + 0x10)) {  // (until the loader is closed)
+        c->x[0] = LD64(self + 8) + 0x1a0;
+        g_loader_next(c);  // (waits for a request; NULL when the loader closes)
+        uint64_t req = c->x[0];
+        if (!req) continue;
+        g_loader_decode(c);
+        while (!loader_flag(req + 0x80)) sched_yield();  // the reader is done with it
+        if (LD32(req + 0x40) == 1) c->x[0] = req, c->x[1] = 0, g_loader_give(c);
+        c->x[0] = LD64(self + 8) + 0x200, c->x[1] = req;
+        g_loader_queue(c);
+    }
+    c->x[30] = lr;
+}
+static void loader_hooks_init(void) {
+    g_loader_next = dispatch_lookup(MAIN_BASE + 0x390770), g_loader_decode = dispatch_lookup(MAIN_BASE + 0x390580);
+    g_loader_give = dispatch_lookup(MAIN_BASE + 0x3906c0), g_loader_queue = dispatch_lookup(MAIN_BASE + 0x3906d0);
+    if (g_loader_next && g_loader_decode && g_loader_give && g_loader_queue)
+        hle_override(MAIN_BASE + LOADER_DECODE_LOOP, rt_loader_decode_loop, "file loader: decoder");
+}
+
 void game_hooks_init(void) {  // (each boot, after dispatch_init)
+    loader_hooks_init();
     { extern void bots_hooks_init(void); bots_hooks_init(); }  // (runtime/net/bots.c: the bots' messages)
     { extern void playpad_hooks_init(void); playpad_hooks_init(); }  // (runtime/hle/playpad.c: a course's controls)
+    { extern void touch_hooks_init(void); touch_hooks_init(); }      // (runtime/hle/touch.c: the menus by touch)
     // Metroid Prime Remastered's hooks, found by its symbols: Super Mario Bros. 35's main has none (stripped), and
     // guest_sym is fatal for a missing one. Mario 35's own hooks will be by address (tools/patches.py, hle_override).
     if (!loader_find_symbol("_ZN13CGameIOWinMP110FrameBeginER18CArchitectureQueue")) return;

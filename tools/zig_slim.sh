@@ -6,7 +6,11 @@
 #   zig.exe, lib/std/std.zig (how zig finds its lib folder), the headers the game code includes (from the compiler's
 #   dependency lists of a probe), rt/ = the runtime libraries a `zig cc -shared` link uses and rt/link.rsp = that
 #   link's flags and libraries (runtime/gamebuild.c links with `zig lld-link @rt/link.rsp -LIBPATH:rt`).
-# Checked at the end: a probe compiled and linked with the slim copy and an empty cache builds nothing from source.
+# The runtime is built for x86-64-v2, the oldest CPU the game code is built for (gamebuild.c gamebuild_x86_level): without
+# a CPU named zig builds it for this PC's own, and v1.0.4's had AVX and AVX-512 in it - PCs without AVX2 stopped at an
+# illegal instruction in its fmaf as the game started (issue #11).
+# Checked at the end: no AVX in the runtime; a probe compiled and linked with the slim copy and an empty cache builds
+# nothing from source.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 Z=build/zig O=build/zig-slim W=build/zig-slim-work OA=$PWD/build/zig-slim
@@ -39,7 +43,7 @@ printf 'LIBRARY bros35.exe\nEXPORTS\nprobe_host\n' > $W/host.def
 printf 'void probe_host(void);\n__declspec(dllexport) void probe(void) { probe_host(); }\n' > $W/dll.c
 ZA=$PWD/$Z/zig.exe
 (cd $W && $ZA dlltool -d host.def -l host.a -m i386:x86-64 && $ZA cc "${flags[@]}" -c dll.c -o dll.o &&
-    $ZA cc -shared -o probe.dll dll.o host.a -v 2> link.log) || { echo "tools/zig_slim.sh: probe link failed ($W/link.log)"; exit 1; }
+    $ZA cc -shared -mcpu=x86_64_v2 -o probe.dll dll.o host.a -v 2> link.log) || { echo "tools/zig_slim.sh: probe link failed ($W/link.log)"; exit 1; }
 line=$(grep '^lld-link ' $W/link.log | tail -1 | tr -d '\r')
 [ -n "$line" ] || { echo "tools/zig_slim.sh: no lld-link line in $W/link.log"; exit 1; }
 : > $O/rt/link.rsp
@@ -58,6 +62,12 @@ for t in $line; do
     esac
 done
 echo "-NOIMPLIB" >> $O/rt/link.rsp
+for f in $O/rt/*.lib $O/rt/*.obj; do  # (VEX / EVEX instructions and BMI's: more than x86-64-v2 has)
+    bad=$(objdump -d "$f" 2>/dev/null | LC_ALL=C grep -cE $'\t(v[a-z]+[0-9a-z]*|andn|bextr|bls[ir]|blsmsk|bzhi|mulx|pdep|pext|rorx|s[ah]rx|shlx)( |$)' || true)
+    if [ "$bad" != 0 ]; then
+        echo "tools/zig_slim.sh: $f has $bad instructions x86-64-v2 doesn't have"; exit 1
+    fi
+done
 
 # 3. check: the probe again with the slim copy and an empty cache
 rm -rf $W/cache2

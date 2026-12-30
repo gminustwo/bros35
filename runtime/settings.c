@@ -35,6 +35,7 @@ Settings g_settings = {
     .bot_matches = BOTS_AUTO,
     .match_wait = MATCH_WAIT_DEFAULT,
     .discord = true,
+    .touch_buttons = true,
     .deadzone = {0.05f, 0.05f},
     .movie_audio = true,
     .show_fps = false,
@@ -88,8 +89,8 @@ int settings_hint_wait_index(int seconds) {
     return best;
 }
 
-const int g_res_lines[N_RES_LINES] = {900, 1080, 1440, 2160, 4320};
-const char *const g_res_names[N_RES_LINES] = {"900p (Switch)", "1080p", "1440p", "4K", "8K"};
+const int g_res_lines[N_RES_LINES] = {900, 1080, 1440, 2160};
+const char *const g_res_names[N_RES_LINES] = {"900p (Switch)", "1080p", "1440p", "4K"};  // (8K went 2026-12-29: more than many cards hold, for nothing one sees here)
 
 // the offered height nearest to `lines` (a hand-edited larecomp.ini, LAS's "2x")
 static int res_snap(int lines) {
@@ -279,7 +280,7 @@ void settings_load(void) {
         else if (!strcmp(key, "legacy_sticks")) g_settings.legacy_sticks = atoi(val) != 0;
         else if (!strcmp(key, "swap_map_sticks")) g_settings.swap_map_sticks = atoi(val) != 0;
         else if (!strcmp(key, "steam_controller_direct")) g_settings.steam_controller_direct = atoi(val) != 0;
-        else if (!strcmp(key, "resolution")) {  // match / dynamic / 75% / 50% / 25% / <lines>p / 4k / 8k (LAS: 1x-8x)
+        else if (!strcmp(key, "resolution")) {  // match / dynamic / 75% / 50% / 25% / <lines>p / 4k (an old 8k: 4K)
             int n = atoi(val);
             size_t l = strlen(val);
             char unit = l ? (char)(val[l - 1] | 0x20) : 0;
@@ -366,6 +367,7 @@ void settings_load(void) {
             settings_fix_player_name(g_settings.player_name, sizeof g_settings.player_name);
         }
         else if (!strcmp(key, "discord_status")) g_settings.discord = atoi(val) != 0;
+        else if (!strcmp(key, "touch_buttons")) g_settings.touch_buttons = atoi(val) != 0;
         else bind_settings_load(key, val);  // bind_pad_* / bind_key_*: runtime/hle/bindings.c
     }
     fclose(f);
@@ -436,6 +438,7 @@ static void write_settings(void *o) {
     put(o, "hdr = %d\nhdr_peak_nits = %d\nhdr_paper_white_nits = %d\nhdr_wide_color = %d\nhdr_hud_brightness = %d\n",
         g_settings.hdr, g_settings.hdr_peak, g_settings.hdr_paper, g_settings.hdr_wide, g_settings.hdr_hud);
     put(o, "discord_status = %d\n", g_settings.discord);
+    put(o, "touch_buttons = %d\n", g_settings.touch_buttons);
     if (g_settings.steam_controller_direct) put(o, "steam_controller_direct = 1\n");  // (written only when set)
     put(o, "upscaler = %s\n", g_settings.upscaler == UPSCALE_BILINEAR ? "bilinear" : g_settings.upscaler == UPSCALE_FSR3 ? "fsr3"
                              : g_settings.upscaler == UPSCALE_FSR4 ? "fsr4" : "fsr1");

@@ -4,6 +4,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// Where players can support the project (the README's Buy Me a Coffee badge): the start screen's BUY ME A COFFEE and the
+// menu's button
+#define BROS35_SUPPORT_URL "https://buymeacoffee.com/rengar"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

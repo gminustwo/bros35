@@ -337,7 +337,8 @@ static void create_device(void) {
     }
     VkPhysicalDeviceVulkan12Features f12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                             .timelineSemaphore = VK_TRUE, .shaderInt8 = VK_TRUE, .samplerMirrorClampToEdge = VK_TRUE,
-                                            .uniformAndStorageBuffer8BitAccess = VK_TRUE, .storageBuffer8BitAccess = VK_TRUE,
+                                            .uniformAndStorageBuffer8BitAccess = have12.uniformAndStorageBuffer8BitAccess,
+                                            .storageBuffer8BitAccess = VK_TRUE,
                                             .scalarBlockLayout = VK_TRUE, .shaderOutputLayer = g_vk.output_layer,
                                             .shaderOutputViewportIndex = g_vk.output_layer,
                                             .shaderSampledImageArrayNonUniformIndexing = g_vk.tex_nonuniform,
@@ -365,6 +366,7 @@ static void create_device(void) {
     b->samplerAnisotropy = h->samplerAnisotropy;
     b->textureCompressionBC = h->textureCompressionBC;
     b->shaderInt64 = h->shaderInt64;
+    g_vk.int64 = h->shaderInt64;
     b->depthBiasClamp = h->depthBiasClamp;
     b->depthClamp = h->depthClamp;
     b->largePoints = h->largePoints;
@@ -386,7 +388,7 @@ static void create_device(void) {
         b->shaderInt16 = h->shaderInt16;
         b->shaderStorageImageReadWithoutFormat = h->shaderStorageImageReadWithoutFormat;
     }
-    if (!h->shaderInt64) LOG("[vk] warning: no shaderInt64 (64-bit address math in shaders)\n");
+    if (!h->shaderInt64) LOG("[vk] no shaderInt64: 64-bit address math in 32-bit halves\n");
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = g_vk.qfam,
                                   .queueCount = 1, .pQueuePriorities = &prio};
@@ -399,6 +401,10 @@ static void create_device(void) {
 
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.dev, .instance = g_vk.inst,
                                  .vulkanApiVersion = VK_API_VERSION_1_3};
+    extern long vk_test_heap_mb(void);  // (test: textures.c)
+    VkDeviceSize limits[VK_MAX_MEMORY_HEAPS];
+    for (int i = 0; i < VK_MAX_MEMORY_HEAPS; i++) limits[i] = (VkDeviceSize)vk_test_heap_mb() << 20;
+    if (vk_test_heap_mb()) ai.pHeapSizeLimit = limits;
     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
 
     VkSemaphoreTypeCreateInfo st = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
@@ -572,6 +578,11 @@ static void create_swapchain(void) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = present_mode(), .clipped = VK_TRUE,
         .oldSwapchain = old};
+#ifdef __ANDROID__
+    // We render in window coordinates. Let Android handle the panel rotation.
+    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+        ci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+#endif
     VK_CHECK(vkCreateSwapchainKHR(g_vk.dev, &ci, NULL, &g_vk.swapchain));
     for (uint32_t i = 0; i < g_vk.sc_count; i++) vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
     if (old) vkDestroySwapchainKHR(g_vk.dev, old, NULL);
@@ -598,6 +609,25 @@ static void recreate_swapchain(void) {
     vkDeviceWaitIdle(g_vk.dev);
     create_swapchain();
 }
+
+#ifdef __ANDROID__
+// The app left the screen (another app, the home button, the browser from Buy Me a Coffee): Android takes the window's
+// surface away, and the one it has on return is another - every acquire failed from then on, a black screen. The
+// render thread waits here until there's a window again, so the game stands still meanwhile, then makes both anew.
+static bool surface_again(void) {
+    LOG("[window] the app isn't on the screen: the game waits\n");
+    uint64_t t0 = SDL_GetTicksNS();
+    vkDeviceWaitIdle(g_vk.dev);
+    for (uint32_t i = 0; i < g_vk.sc_count; i++) vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
+    if (g_vk.swapchain) vkDestroySwapchainKHR(g_vk.dev, g_vk.swapchain, NULL);
+    if (g_vk.surface) vkDestroySurfaceKHR(g_vk.inst, g_vk.surface, NULL);
+    g_vk.sc_count = 0, g_vk.swapchain = VK_NULL_HANDLE, g_vk.surface = VK_NULL_HANDLE;
+    while (!SDL_Vulkan_CreateSurface(window, g_vk.inst, NULL, &g_vk.surface)) SDL_Delay(30);  // (fails while there's no window)
+    create_swapchain();
+    LOG("[window] back on the screen after %llu ms\n", (unsigned long long)((SDL_GetTicksNS() - t0) / 1000000));
+    return g_vk.swapchain != VK_NULL_HANDLE;
+}
+#endif
 
 // ================================================================== frames (start screen and game)
 // Acquire semaphores rotate per frame in flight; a slot is reused once the submission that waited on it is done.
@@ -654,6 +684,10 @@ bool vk_frame_begin(const float clear[4]) {
         recreate_swapchain();
         r = vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
     }
+#ifdef __ANDROID__
+    if (r == VK_ERROR_SURFACE_LOST_KHR && surface_again())
+        r = vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
+#endif
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {  // (a sleeping / locked screen: every frame - logged now and then)
         static uint64_t nfail;
         if (nfail++ % 600 < 3) {
@@ -760,7 +794,15 @@ void vk_frame_end(const char *shot_path) {
     uint64_t t_present = SDL_GetTicksNS();
     VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
     g_blocked_ns += SDL_GetTicksNS() - t_present;
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_swapchain();
+#ifdef __ANDROID__
+    // (suboptimal is every present's answer here: the panel is mounted sideways and the compositor turns our image,
+    // create_swapchain. Taken as "make a new swapchain", each frame waited for the GPU to be idle and made one: 12 ms of
+    // a Galaxy S23+'s 21 ms frames. A new window size is seen in vk_frame_begin.)
+    bool stale = r == VK_ERROR_OUT_OF_DATE_KHR;
+#else
+    bool stale = r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
+#endif
+    if (stale) recreate_swapchain();
     cur_frame.ok = false;
     if (shot_path && hdr) {
         vk_wait_seq(seq);
@@ -815,6 +857,17 @@ void vk_game_rect(float r[4]) {
     if (r[2] <= 0 || r[3] <= 0) r[0] = r[1] = 0, r[2] = r[3] = 1;  // (nothing presented yet)
 }
 
+// The window in pixels (runtime/hle/touch.c). False before there is one.
+bool vk_window_size(float *w, float *h) {
+    int iw = 0, ih = 0;
+    if (!window || !SDL_GetWindowSizeInPixels(window, &iw, &ih) || iw <= 0 || ih <= 0) return false;
+    *w = (float)iw, *h = (float)ih;
+    return true;
+}
+
+// Pixels to a "point" of the screen (a phone's about 2.8: runtime/hle/touchpad.c sizes its buttons for thumbs)
+float vk_window_density(void) { return window ? SDL_GetWindowDisplayScale(window) : 1; }
+
 void backend_present(NvnTexture *t);
 void backend_represent(void) {
     if (g_last_presented) backend_present(g_last_presented);
@@ -827,6 +880,7 @@ void backend_present(NvnTexture *t) {
     b->presented = true;
     vk_end_pass();
     texmods_dump_frame();  // (no pass open here)
+    { extern void vk_scale_make_room(void); vk_scale_make_room(); }  // (textures.c)
     static const float black[4] = {0, 0, 0, 1};
     uint64_t t0 = SDL_GetTicksNS();
     {   // (test) LARECOMP_HDR_TOGGLE_AT=<frame>,...: the Video tab's HDR row flipped at those frames
@@ -860,6 +914,19 @@ void backend_present(NvnTexture *t) {
         // own size (MPR: 1600x900), so Match display renders the 3D at the window's resolution.
         OutScale os;
         output_scale(dw, dh, t->width, t->height, widescreen_allowed(), SDL_GetTicksNS() / 1e9, -1, &os);
+        {   // more than the card's memory holds (4K on a small one): the highest that fits (textures.c)
+            extern bool vk_scale_fit(double *sx, double *sy, double match, uint64_t choice);
+            uint64_t choice = (uint64_t)g_settings.res_mode << 60 ^ (uint64_t)g_settings.res_lines << 32 ^ (uint64_t)dw << 16 ^ (uint64_t)dh;
+            static uint64_t told;
+            bool lowered = vk_scale_fit(&os.sx, &os.sy, os.vh / t->height, choice);
+            output_scale_set_render_size(t->width * os.sx, t->height * os.sy, lowered);
+            if (lowered && told != choice) {
+                told = choice;
+                char msg[160];
+                snprintf(msg, sizeof msg, "Not enough video memory for that internal resolution: rendering at %.0f x %.0f", t->width * os.sx, t->height * os.sy);
+                menu_notice(msg, 6);
+            }
+        }
         double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh, shape = os.shape;
         float crop[4] = {0, 0, 1, 1};  // uv origin and size (the whole image)
         (void)shape;
@@ -1066,6 +1133,7 @@ void ui_window_init(void) {
     // landscape only (either way up), as the manifest says: SDL otherwise turns a resizable window's activity to any
     // orientation, and a phone held upright rendered the game letterboxed in a 1080x2400 swapchain
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // (Back comes as a key: runtime/ui/menu.mm)
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     int win_w = 1280, win_h = 720;
@@ -1082,7 +1150,11 @@ void ui_window_init(void) {
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     rt_window_icon(window);
     // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows
+#ifdef __ANDROID__
+    SDL_SetWindowFullscreen(window, true);  // (always: a phone's status and navigation bars took part of the screen)
+#else
     if (g_settings.fullscreen && !getenv("LARECOMP_WINDOW") && !getenv("LARECOMP_HIDDEN")) SDL_SetWindowFullscreen(window, true);
+#endif
     create_instance();
     if (!SDL_Vulkan_CreateSurface(window, g_vk.inst, NULL, &g_vk.surface)) FATAL("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
     pick_device();
@@ -1136,7 +1208,13 @@ int ui_run(void) {
         // when the window gains or loses focus)
         static int nslow;
         uint64_t t0 = SDL_GetTicksNS();
+#ifdef __ANDROID__
+        // (not SDL_WaitEventTimeout: SDL 3.4.18's never slept here but went around until the time was up, a whole CPU core)
+        bool got = SDL_PollEvent(&e);
+        if (!got) SDL_Delay(4), got = SDL_PollEvent(&e);
+#else
         bool got = SDL_WaitEventTimeout(&e, 16);
+#endif
         uint64_t t1 = SDL_GetTicksNS();
         if (t1 - t0 > 100000000ull && nslow++ < 40)
             LOG("[slow] event loop: SDL took %llu ms to give the next event\n", (unsigned long long)((t1 - t0) / 1000000));

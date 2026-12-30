@@ -21,6 +21,8 @@
 static GuestFn g_play_input;
 static _Atomic uint64_t g_play_frame;                  // the frame a course last read its controls (0: not yet)
 static _Atomic uint32_t g_jump = 1u << BIND_B, g_run = 1u << BIND_Y;  // the game's jump / dash buttons
+static _Atomic uint32_t g_move = 0xf00;  // what moves (its +0x50, in the game's bits): 0xf00 the directional buttons, 0xf0000 the stick
+uint32_t playpad_move_mask(void) { return atomic_load(&g_move); }
 
 static uint32_t game_buttons(uint32_t m, uint32_t fallback) {  // (only the face buttons are expected)
     return m && !(m & ~FACE_SWITCH) ? m : fallback;
@@ -30,7 +32,7 @@ static void rt_play_input(Cpu *c) {
     uint64_t o = c->x[0];
     // (the same checks it makes before reading anything: no controller object yet, nothing read)
     bool reads = o >= GUEST_LO && o < GUEST_HI && LD64(o + 0x20) && LD64(o + 0x28) && LD64(o + 0x18);
-    uint32_t j = reads ? LD32(o + 0x48) : 0, r = reads ? LD32(o + 0x4c) : 0;
+    uint32_t j = reads ? LD32(o + 0x48) : 0, r = reads ? LD32(o + 0x4c) : 0, m = reads ? LD32(o + 0x50) : 0;
     g_play_input(c);
     if (!reads) return;
     extern uint64_t vk_frame_counter(void);
@@ -45,6 +47,7 @@ static void rt_play_input(Cpu *c) {
     }
     atomic_store(&g_jump, jb);
     atomic_store(&g_run, rb);
+    if (m) atomic_store(&g_move, m);
 }
 
 void playpad_hooks_init(void) {  // (each boot: game.c game_hooks_init)
