@@ -57,8 +57,7 @@
         {"label": "900p (Switch)", "set": {"resolution": "900p"}},
         {"label": "1080p", "set": {"resolution": "1080p"}},
         {"label": "1440p", "set": {"resolution": "1440p"}},
-        {"label": "4K", "set": {"resolution": "2160p"}},
-        {"label": "8K", "set": {"resolution": "4320p"}}
+        {"label": "4K", "set": {"resolution": "2160p"}}
       ],
       "defaults": {"resolution": "match"}
     },
