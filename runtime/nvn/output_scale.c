@@ -3,7 +3,7 @@
 // it scaled up to 1080p) are allocated at (sx, sy) times their size; the image is then drawn into (vx, vy, vw, vh)
 // of the window. Video tab "Internal resolution" (g_settings.res_mode):
 //   Match display  render at the window's own pixel size (default): a 4K window renders 3840 x 2160
-//   900p .. 8K     that many lines (RES_FIXED, g_settings.res_lines; wide windows keep their shape); more than the
+//   900p .. 4K     that many lines (RES_FIXED, g_settings.res_lines; wide windows keep their shape); more than the
 //                  window is drawn into it smaller (supersampling); capped to the GPU's 16384-pixel texture limit
 //   .75x / .50x / .25x  of Match display (scaled up to the window - with AMD FSR 1 when chosen)
 //   Dynamic        Match display, lowered in steps while the GPU can't hold 60 fps and raised again when it can
@@ -60,7 +60,10 @@ double output_scale_dynamic_factor(void) { return g_dyn; }
 
 static double g_render_w = 1920, g_render_h = 1080;
 static _Atomic double g_shape = 1;  // (read by the game thread: runtime/hle/game.c widens the projection by it)
+static bool g_lowered;
 void output_scale_render_size(double *w, double *h) { *w = g_render_w; *h = g_render_h; }
+void output_scale_set_render_size(double w, double h, bool lowered) { g_render_w = round(w), g_render_h = round(h), g_lowered = lowered; }
+bool output_scale_lowered(void) { return g_lowered; }
 double output_scale_shape(void) { return g_shape; }
 
 void output_scale(double dw, double dh, double bw, double bh, bool reshape_allowed, double now, double gpu_ms, OutScale *o) {

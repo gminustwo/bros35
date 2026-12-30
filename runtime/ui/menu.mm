@@ -490,6 +490,7 @@ extern "C" int vk_hdr_status(void);  // runtime/nvn/vulkan/hdr.c: 0 no HDR displ
 extern "C" float vk_hdr_ui_nits(void);  // (the same: HUD brightness in nits)
 extern "C" void renderer_frame_times(float out[3]);  // runtime/nvn/vulkan/exec.c (Vulkan only)
 extern "C" void output_scale_render_size(double *w, double *h);
+extern "C" bool output_scale_lowered(void);
 
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
@@ -577,7 +578,7 @@ static void tab_display(void) {
     // display order -> RES_* (the ini / enum order predates the menu order)
     // (Match display in the middle: left from it 75% / 50% / 25%, right Dynamic then the fixed heights; user
     // 2026-10-11 in LAS Recomp. MPR's own image is 1600 x 900, so LAS's "1x-4x" of 1080p became heights: 4K asked
-    // for by the user 2026-10-23; 8K = 4K supersampled on a 4K screen)
+    // for by the user 2026-10-23)
     enum { RES_MATCH_AT = 3, NRES = 5 + N_RES_LINES };
     static const char *res[NRES] = {"25%", "50%", "75%", "Match display", "Dynamic"};
     static const int res_mode[5] = {RES_Q25, RES_Q50, RES_Q75, RES_MATCH, RES_DYNAMIC};
@@ -592,10 +593,12 @@ static void tab_display(void) {
         char d[600];
         int n = snprintf(d, sizeof d, "How sharp the 3D image is. Match display: your screen's own resolution (a 4K "
                                       "screen renders 4K). Dynamic: as sharp as your GPU keeps at full speed. 900p: the "
-                                      "Switch's own. 1080p-8K: that many lines, whatever the window - more than the "
+                                      "Switch's own. 1080p-4K: that many lines, whatever the window - more than the "
                                       "screen has is scaled down (supersampling, smoother edges). 75%% / 50%% / 25%%: a "
                                       "share of the display, for slower machines.\n\nRendering at %.0f x %.0f.", rw, rh);
-        if (g_settings.res_mode == RES_DYNAMIC)
+        if (output_scale_lowered())
+            snprintf(d + n, sizeof d - n, " (More doesn't fit in the graphics card's memory.)");
+        else if (g_settings.res_mode == RES_DYNAMIC)
             snprintf(d + n, sizeof d - n, " Dynamic: %.0f%% of the display right now.", output_scale_dynamic_factor() * 100);
         if (opt_choice("Internal resolution", &ri, res, NRES, RES_MATCH_AT, d, false)) {
             if (ri < 5) g_settings.res_mode = res_mode[ri];

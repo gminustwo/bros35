@@ -400,6 +400,10 @@ static void create_device(void) {
 
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.dev, .instance = g_vk.inst,
                                  .vulkanApiVersion = VK_API_VERSION_1_3};
+    extern long vk_test_heap_mb(void);  // (test: textures.c)
+    VkDeviceSize limits[VK_MAX_MEMORY_HEAPS];
+    for (int i = 0; i < VK_MAX_MEMORY_HEAPS; i++) limits[i] = (VkDeviceSize)vk_test_heap_mb() << 20;
+    if (vk_test_heap_mb()) ai.pHeapSizeLimit = limits;
     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
 
     VkSemaphoreTypeCreateInfo st = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
@@ -833,6 +837,7 @@ void backend_present(NvnTexture *t) {
     b->presented = true;
     vk_end_pass();
     texmods_dump_frame();  // (no pass open here)
+    { extern void vk_scale_make_room(void); vk_scale_make_room(); }  // (textures.c)
     static const float black[4] = {0, 0, 0, 1};
     uint64_t t0 = SDL_GetTicksNS();
     {   // (test) LARECOMP_HDR_TOGGLE_AT=<frame>,...: the Video tab's HDR row flipped at those frames
@@ -866,6 +871,19 @@ void backend_present(NvnTexture *t) {
         // own size (MPR: 1600x900), so Match display renders the 3D at the window's resolution.
         OutScale os;
         output_scale(dw, dh, t->width, t->height, widescreen_allowed(), SDL_GetTicksNS() / 1e9, -1, &os);
+        {   // more than the card's memory holds (4K on a small one): the highest that fits (textures.c)
+            extern bool vk_scale_fit(double *sx, double *sy, double match, uint64_t choice);
+            uint64_t choice = (uint64_t)g_settings.res_mode << 60 ^ (uint64_t)g_settings.res_lines << 32 ^ (uint64_t)dw << 16 ^ (uint64_t)dh;
+            static uint64_t told;
+            bool lowered = vk_scale_fit(&os.sx, &os.sy, os.vh / t->height, choice);
+            output_scale_set_render_size(t->width * os.sx, t->height * os.sy, lowered);
+            if (lowered && told != choice) {
+                told = choice;
+                char msg[160];
+                snprintf(msg, sizeof msg, "Not enough video memory for that internal resolution: rendering at %.0f x %.0f", t->width * os.sx, t->height * os.sy);
+                menu_notice(msg, 6);
+            }
+        }
         double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh, shape = os.shape;
         float crop[4] = {0, 0, 1, 1};  // uv origin and size (the whole image)
         (void)shape;

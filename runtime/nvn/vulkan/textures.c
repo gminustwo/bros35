@@ -175,6 +175,128 @@ static bool format_supports(VkFormat f, VkFormatFeatureFlags want) {
 static float g_rs_x = 1, g_rs_y = 1;
 void renderer_set_scale(float sx, float sy) { g_rs_x = sx; g_rs_y = sy; }
 
+// Video memory. The Internal resolution went up to 8K, 16 times the pixels of 1080p: more than an 8 GB card holds. A
+// player stepping through the choices (Dynamic, 900p ... 8K, 25%) passed 8K, the next image didn't fit and the game
+// ended (2026-12-29, an RX 6600 LE). 4K is the most now, still a lot for a small card. So a scale above the display's own resolution is only taken as far as
+// there's memory for it (vk_scale_fit), with FIT_MARGIN left for everything else; a course makes most of its images
+// within one frame, so each is looked at too: one that would go into the margin, or that the card has no memory for (at
+// any scale), is made smaller for its frame (create_image), and the scale is lower from the next frame on.
+// (test) LARECOMP_VK_HEAP_MB=<n>: a card with that much memory; LARECOMP_VK_NO_FIT=1: only what the card refuses
+static double g_scaled_unit;  // the scaled images' memory, had they been made at 1x
+static double g_scaled_now;   // ... and as they are
+static float g_oom_scale;     // an image didn't fit at this scale (0: all did)
+static double g_match_scale = 1e9;  // the display's own resolution
+static double g_room;         // memory left, less the images made since it was looked up (g_room_frame)
+static uint64_t g_room_frame = ~0ull;
+static bool no_fit(void) {
+    static int v = -1;
+    if (v < 0) v = getenv("LARECOMP_VK_NO_FIT") != NULL;
+    return v;
+}
+#define POST_UNIT (40.0 * 1048576)  // the anti-aliasing's and the upscaler's images at 1x (1920x1080)
+#define FIT_MARGIN (400.0 * 1048576)
+
+void renderer_submit(void);  // (exec.c)
+uint64_t renderer_present_count(void);
+void vk_collect_dead(void);
+long vk_test_heap_mb(void) {
+    static long mb = -1;
+    if (mb < 0) mb = getenv("LARECOMP_VK_HEAP_MB") ? atol(getenv("LARECOMP_VK_HEAP_MB")) : 0;
+    return mb;
+}
+// What this program uses of the card's memory and may use (the driver's own numbers where it tells them: other
+// programs' use is taken off)
+static void video_memory(double *used, double *budget) {
+    static int ext = -1;
+    if (ext < 0) {
+        uint32_t n = 0;
+        vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &n, NULL);
+        VkExtensionProperties *e = calloc(n ? n : 1, sizeof *e);
+        vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &n, e);
+        ext = 0;
+        for (uint32_t i = 0; i < n; i++) ext |= !strcmp(e[i].extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+        free(e);
+    }
+    const VkPhysicalDeviceMemoryProperties *mp;
+    vmaGetMemoryProperties(g_vk.vma, &mp);
+    uint32_t h = 0;  // (the largest device-local heap)
+    for (uint32_t i = 0; i < mp->memoryHeapCount; i++)
+        if ((mp->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) &&
+            (!(mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) || mp->memoryHeaps[i].size > mp->memoryHeaps[h].size)) h = i;
+    VmaBudget bud[VK_MAX_MEMORY_HEAPS];
+    vmaGetHeapBudgets(g_vk.vma, bud);
+    *used = (double)bud[h].usage, *budget = (double)bud[h].budget;
+    if (ext && !vk_test_heap_mb()) {
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT b = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+        VkPhysicalDeviceMemoryProperties2 p = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &b};
+        vkGetPhysicalDeviceMemoryProperties2(g_vk.phys, &p);
+        if (b.heapBudget[h]) *used = (double)b.heapUsage[h], *budget = (double)b.heapBudget[h];
+    }
+}
+
+// Whether a scaled image of about that size leaves the margin alone (above the display's own resolution)
+static bool image_fits(double bytes) {
+    if (g_oom_scale > 0) return false;  // (one of this frame's didn't: the rest smaller at once, not up to the last byte)
+    if (g_rs_y <= g_match_scale * 1.001 || no_fit()) return true;
+    if (g_room_frame != renderer_present_count()) {
+        double used, budget;
+        video_memory(&used, &budget);
+        g_room = budget - used, g_room_frame = renderer_present_count();
+    }
+    return bytes <= g_room - FIT_MARGIN;
+}
+
+// Before a frame goes to the window: an image didn't fit in it, so what was let go is freed for the smaller ones
+void vk_scale_make_room(void) {
+    if (!(g_oom_scale > 0)) return;
+    renderer_submit();
+    vkDeviceWaitIdle(g_vk.dev);
+    vk_collect_dead();
+}
+
+// The scale the next frames can have: *sx, *sy lowered when they don't fit. match: the display's own resolution as a
+// scale (only above it is there a look beforehand); choice: changes with the setting and the window. True: lowered.
+bool vk_scale_fit(double *sx, double *sy, double match, uint64_t choice) {
+    static uint64_t last;
+    static double cap, checked;  // (0: none)
+    static float asked;
+    bool now = choice != last || (float)*sy != asked;
+    if (choice != last) last = choice, cap = 0;
+    asked = (float)*sy;
+    g_match_scale = match;
+    double used, budget;
+    if (g_oom_scale > 0) {
+        video_memory(&used, &budget);
+        double room = budget - FIT_MARGIN - used + g_scaled_now + POST_UNIT * g_rs_x * g_rs_y;
+        double c = *sy * sqrt(fmax(room, 0) / ((g_scaled_unit + POST_UNIT) * *sx * *sy));
+        // (by the numbers it fits and yet it didn't: a step down - but not in the frames after one, while the larger
+        // images are let go one by one as the smaller ones are made)
+        static uint64_t lowered;
+        bool settling = lowered && renderer_present_count() - lowered < 30;
+        if (!settling && c > g_oom_scale * 0.9) c = g_oom_scale * 0.9;
+        c = fmax(floor(c * 20) / 20, 0.25);
+        g_oom_scale = 0, g_room_frame = ~0ull, checked = g_scaled_unit;
+        if (cap && c >= cap) goto done;
+        cap = c, lowered = renderer_present_count();
+        LOG("[scale] out of video memory (%.0f of %.0f MB in use): %.3f at most from now on\n", used / 1048576, budget / 1048576, cap);
+    } else if (*sy > match * 1.001 && (!cap || *sy < cap) && (now || g_scaled_unit > checked * 1.1) && !no_fit()) {
+        checked = g_scaled_unit;
+        video_memory(&used, &budget);
+        double unit = g_scaled_unit + POST_UNIT, area = *sx * *sy;
+        bool up = area > (double)g_rs_x * g_rs_y * 1.001;
+        // (going up, the old images are there until the GPU is done with them)
+        double room = budget - FIT_MARGIN - used + (up ? 0 : g_scaled_now + POST_UNIT * g_rs_x * g_rs_y);
+        bool fits = unit * area <= room;
+        LOG("[scale] %.3f needs about %.0f MB of video memory, %.0f of %.0f MB in use: %s\n", *sy, unit * area / 1048576,
+            used / 1048576, budget / 1048576, fits ? "fits" : "doesn't fit");
+        if (!fits) cap = fmax(match, floor(*sy * sqrt(fmax(room, 0) / (unit * area)) * 20) / 20);
+    }
+done:
+    if (!cap || *sy <= cap) return false;
+    *sx *= cap / *sy, *sy = cap;
+    return true;
+}
+
 // HDR output (hdr.c), set at each present like the scale: the game's full-size 8-bit sRGB render targets - the one
 // it tonemaps into and draws its visor, anti-aliasing and HUD on, which it presents, and its anti-aliasing's copy -
 // are RGBA16F instead, so the tonemapper's highlights past 1 survive to the present. Both hold linear light (an sRGB
@@ -316,6 +438,16 @@ static VkResult create_sampled_image(const VkImageCreateInfo *ci, const VmaAlloc
     return r;
 }
 
+// A scaled image at half the scale, for this frame
+static void half_size(TexBackend *b, VkImageCreateInfo *ci) {
+    b->sx *= 0.5f, b->sy *= 0.5f;
+    ci->extent.width /= 2, ci->extent.height /= 2;
+    uint32_t m = 1;
+    for (uint32_t sz = ci->extent.width > ci->extent.height ? ci->extent.width : ci->extent.height; sz > 1; sz >>= 1) m++;
+    if (ci->mipLevels > m) ci->mipLevels = m;
+    b->small_frame = renderer_present_count() + 1;
+}
+
 static void create_image(NvnTexture *t, TexBackend *b, bool render) {
     VkFmt mf = fmt_of(t->format);
     b->sx = b->scalable ? g_rs_x : 1;
@@ -378,8 +510,26 @@ static void create_image(NvnTexture *t, TexBackend *b, bool render) {
                             .samples = (VkSampleCountFlagBits)samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = usage,
                             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    const FormatInfo *sfi = t->layout.fmt;
+    if (b->scalable && b->sy > 0.5f && !image_fits((double)tw * th * depth * layers * samples * (b->hdr ? 8 : sfi && sfi->bpb ? sfi->bpb : 4))) {
+        if (!g_oom_scale) g_oom_scale = g_rs_y;  // (vk_scale_fit: a lower scale from the next frame on)
+        if (tw > 1 && th > 1) half_size(b, &ci);
+    }
     VkResult r = render ? VK_ERROR_UNKNOWN : create_sampled_image(&ci, &ai, b);
     if (r != VK_SUCCESS) r = vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL);
+    if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY) {
+        static int nlog;
+        if (nlog++ < 20) LOG("[vk] no memory for an image of %ux%u (nvn fmt %#x, scale %.3f)\n", tw, th, t->format, b->sy);
+        if (!g_oom_scale) g_oom_scale = g_rs_y;
+        vkDeviceWaitIdle(g_vk.dev);
+        vk_collect_dead();
+        r = vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL);
+        while (r != VK_SUCCESS && b->scalable && b->sy > 0.1f && ci.extent.width > 1 && ci.extent.height > 1) {
+            half_size(b, &ci);
+            r = vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL);
+        }
+    }
+    tw = ci.extent.width, th = ci.extent.height, levels = ci.mipLevels;
     if (r != VK_SUCCESS) {
         LOG("[vk] image creation failed (%d): nvn fmt %#x %ux%ux%u target %u\n", r, t->format, t->width, t->height, t->depth, t->target);
         ci.format = vf = VK_FORMAT_R8G8B8A8_UNORM;
@@ -388,6 +538,13 @@ static void create_image(NvnTexture *t, TexBackend *b, bool render) {
         ci.flags &= ~VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
         VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL));
         depthfmt = false;
+    }
+    VmaAllocationInfo info;
+    vmaGetAllocationInfo(g_vk.vma, b->mem, &info);
+    g_room -= (double)info.size;
+    if (b->scalable) {
+        b->unit_bytes = (double)info.size / ((double)b->sx * b->sy);
+        g_scaled_unit += b->unit_bytes, g_scaled_now += (double)info.size;
     }
     b->format = vf;
     b->width = tw; b->height = th; b->depth = depth; b->layers = layers; b->levels = levels; b->samples = samples;
@@ -444,6 +601,8 @@ static uint32_t level_h(const TexBackend *b, uint32_t lv) { uint32_t v = b->heig
 static void destroy_image(TexBackend *b) {
     views_forget(b);
     if (b->image || b->mem) defer((Dead){.img = b->image, .mem = b->mem});  // (never the same allocation twice)
+    g_scaled_unit -= b->unit_bytes, g_scaled_now -= b->unit_bytes * b->sx * b->sy;
+    b->unit_bytes = 0;
     b->image = VK_NULL_HANDLE;
     b->mem = VK_NULL_HANDLE;
 }
@@ -526,7 +685,8 @@ static TexBackend *tex_backend_for(NvnTexture *t, bool gpu_write) {
     TexBackend *b = t->backend;
     if (b) {
         // output resolution changed, or HDR output turned on or off: reallocate
-        if (b->scalable && (b->sx != g_rs_x || b->sy != g_rs_y || b->hdr != hdr_target(t, b))) {
+        if (b->scalable && (b->sx != g_rs_x || b->sy != g_rs_y || b->hdr != hdr_target(t, b)) &&
+            b->small_frame != renderer_present_count() + 1) {
             if (b->hdr != hdr_target(t, b))
                 LOG("[hdr] frame %llu: %p %ux%u f%#x made %s\n", (unsigned long long)renderer_present_count(), (void *)t,
                     t->width, t->height, t->format, b->hdr ? "RGBA8 again" : "RGBA16F");

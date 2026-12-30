@@ -121,6 +121,8 @@ typedef struct TexBackend {
     uint64_t touched_frame, frame_cleared;
     uint32_t level_gen;
     float sx, sy;
+    double unit_bytes;     // a scaled image's memory at 1x (textures.c vk_scale_fit)
+    uint64_t small_frame;  // its memory ran out: smaller than the others for this frame (+ 1)
     void *pending_rgba;  // host-produced pixels (video) waiting to be uploaded on the render thread
     uint32_t pending_w, pending_h, pending_stride;
     uint8_t astc_bw, astc_bh;  // ASTC without GPU support: decoded to RGBA8 on upload (runtime/nvn/astc.c)

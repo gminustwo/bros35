@@ -286,6 +286,9 @@ void plat_fatal_notice(void) {
                 snprintf(text + l, sizeof text - l, "\n\nThe graphics driver stopped the game's GPU work and reset the "
                          "GPU (\"device lost\"). It isn't a missing feature: please report it with the log below. A newer "
                          "GPU driver can help.");
+            else if (strstr(line, "vma") && (strstr(line, "failed: -2") || strstr(line, "failed: -1")))
+                snprintf(text + l, sizeof text - l, "\n\nThe graphics card's memory is full. Choose a lower Internal "
+                         "resolution (Settings > Video), or close other programs that use the graphics card.");
             else if (strstr(line, "vkCreateInstance") || strstr(line, "Vulkan 1.3") || strstr(line, "vkCreateDevice") ||
                      strstr(line, "no Vulkan device"))
                 snprintf(text + l, sizeof text - l, "\n\nbros35 needs a graphics driver with Vulkan 1.3: install the "
@@ -294,7 +297,8 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    MessageBoxA(NULL, text, "bros35", MB_ICONERROR | MB_OK);
+    // (on top: behind the fullscreen game it looked like a freeze)
+    MessageBoxA(NULL, text, "bros35", MB_ICONERROR | MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
 }
 
 void plat_init(void) {

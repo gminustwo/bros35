@@ -88,8 +88,8 @@ int settings_hint_wait_index(int seconds) {
     return best;
 }
 
-const int g_res_lines[N_RES_LINES] = {900, 1080, 1440, 2160, 4320};
-const char *const g_res_names[N_RES_LINES] = {"900p (Switch)", "1080p", "1440p", "4K", "8K"};
+const int g_res_lines[N_RES_LINES] = {900, 1080, 1440, 2160};
+const char *const g_res_names[N_RES_LINES] = {"900p (Switch)", "1080p", "1440p", "4K"};  // (8K went 2026-12-29: more than many cards hold, for nothing one sees here)
 
 // the offered height nearest to `lines` (a hand-edited larecomp.ini, LAS's "2x")
 static int res_snap(int lines) {
@@ -279,7 +279,7 @@ void settings_load(void) {
         else if (!strcmp(key, "legacy_sticks")) g_settings.legacy_sticks = atoi(val) != 0;
         else if (!strcmp(key, "swap_map_sticks")) g_settings.swap_map_sticks = atoi(val) != 0;
         else if (!strcmp(key, "steam_controller_direct")) g_settings.steam_controller_direct = atoi(val) != 0;
-        else if (!strcmp(key, "resolution")) {  // match / dynamic / 75% / 50% / 25% / <lines>p / 4k / 8k (LAS: 1x-8x)
+        else if (!strcmp(key, "resolution")) {  // match / dynamic / 75% / 50% / 25% / <lines>p / 4k (an old 8k: 4K)
             int n = atoi(val);
             size_t l = strlen(val);
             char unit = l ? (char)(val[l - 1] | 0x20) : 0;
