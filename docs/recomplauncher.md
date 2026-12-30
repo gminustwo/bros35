@@ -17,8 +17,8 @@ Choose your own **Super Mario Bros. 35 v1.0.2**, extracted: a folder holding the
 its 1.0.2 update. bros35 validates the main module's build ID and the required game files before building its code.
 It takes only that extracted folder, and no keys.
 
-The extracted files are copied/linked into bros35's data folder. Setup and compilation can take a few minutes; the
-manifest allows up to one hour. Cancelling preserves saves, and retrying can reuse validated staged files. An
+The extracted files are copied/linked into bros35's data folder. Setup and compilation can take a few minutes;
+RecompLauncher sets no time limit. Cancelling preserves saves, and retrying can reuse validated staged files. An
 interrupted code build restarts compilation from those files.
 
 Windows uses its installation folder for settings, saves and prepared game files. Linux uses `$XDG_DATA_HOME/bros35`

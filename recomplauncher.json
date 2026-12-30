@@ -2,6 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "bros35",
+  "handles_discord_presence": true,
   "repo": "gminustwo/bros35",
   "inputs": [
     {
@@ -15,12 +16,12 @@
   "prepare": {
     "program": ["bros35.exe", "bros35.AppImage"],
     "args": ["--prepare", "--game={input:base}"],
-    "label": "Preparing Super Mario Bros. 35",
-    "timeout": 3600
+    "label": "Preparing Super Mario Bros. 35"
   },
   "start": {
     "program": ["bros35.exe", "bros35.AppImage"],
-    "args": ["--play"]
+    "args": ["--play"],
+    "opens": "game"
   },
   "config": [
     {
@@ -414,5 +415,31 @@
     { "id": "logs", "label": "Log folder", "help": "Each start of bros35 writes a new log here, named by its date and time; the newest 10 are kept.", "open": "logs" },
     { "id": "cache", "label": "Shader cache", "help": "Shaders and pipelines the game has built. Clearing it only helps if graphics look wrong after an update; they are built again on the next start.", "clear": "data/cache" }
   ],
-  "looks": { "graphics": "vulkan" }
+  "looks": { "graphics": "vulkan" },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": { "vulkan": "1.3" },
+      "minimum": {
+        "os": "Windows 10 or 11, 64-bit",
+        "cpu": "A CPU with SSE4.2 (AVX2 runs the game code faster)"
+      }
+    },
+    "linux": {
+      "glibc": "2.35",
+      "graphics": { "vulkan": "1.3" },
+      "minimum": {
+        "os": "A 64-bit x86 distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, Arch, SteamOS on the Steam Deck, ...)",
+        "cpu": "A CPU with SSE4.2 (AVX2 runs the game code faster)"
+      }
+    },
+    "macos": {
+      "version": "15",
+      "minimum": { "os": "macOS 15 or newer", "cpu": "Apple Silicon (M1 or newer)" }
+    },
+    "minimum": {
+      "gpu": "A GPU with a Vulkan 1.3 driver",
+      "storage": "About 1 GB of disk space once set up, plus about 2 GB while the setup builds the game code"
+    }
+  }
 }

@@ -25,7 +25,6 @@ class ManifestTests(unittest.TestCase):
         # The exe is tried first; the AppImage name is rebound by the launcher to the downloaded file.
         self.assertEqual(m["start"]["program"], ["bros35.exe", "bros35.AppImage"])
         self.assertEqual(m["prepare"]["program"], m["start"]["program"])
-        self.assertGreaterEqual(m["prepare"]["timeout"], 1800)
 
     def test_matches_the_schema(self):
         if not SCHEMA: self.skipTest("pass --schema to validate against the published schema")
