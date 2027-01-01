@@ -39,6 +39,10 @@
 #define GHOST_MIN_FRAMES 600             // (shorter runs aren't worth replaying)
 #define RUN_LASTS_BYTES (30 * 130)       // (a run's file of 30 s: ~130 bytes a second - ghosts_prepare's course choice)
 #define COPY_FRAMES (60 * 30)            // (copies are of runs that last 30 s or more)
+#define ORDER_HEAD 6                     // (two orders of courses are one to a player when they open with the same six)
+#define ORDERS_WANTED 4                  // (the orders a course should have: fewer, and a match now and then tries a new one)
+#define NEW_ORDER_RUNS 20                // (the bots that replay a run in a match on a new order)
+#define ORDER_LASTS (75 * 130)           // (an order is used once a run on it lasts 75 s: the match's bots need it)
 #define GHOST_WITH_START 2               // (a run file's "# bros35 ghost N": from 2 on with its start, 2026-11-30)
 #define SEEN_MARGIN 300                  // (a tile death's report can come ~3 s after it: frames not yet seen to hold)
 
@@ -53,7 +57,7 @@ struct Ghost {
     int brk_own, brk_other;  // where its replay breaks (see "where runs break"; 0: it holds)
     bool sure;     // its start is known (its messages from before "GO!" are in it: "ghost 2")
     int seen;      // (not sure: how far a replay was seen to hold, in frames)
-    bool same;     // (this match: made with the match's courses - it holds past the first)
+    bool same;     // (this match: made with the match's courses, as far as it goes - it holds past the first)
 };
 struct GhostRec {
     FILE *f;
@@ -64,7 +68,8 @@ struct GhostRec {
 };
 struct GhostPlan {
     int first;          // the course
-    uint8_t lead[35];   // the courses of its longest run: the match's
+    uint8_t lead[35];   // the match's courses: those of some of its runs, or (fresh) a new order
+    bool fresh;
     Ghost *g[34];
     bool same[34];      // (made with the match's courses: it holds past the first)
     int n, shared;      // (shared: how many are a server's)
@@ -385,7 +390,56 @@ static int list_runs(GhostEntry **out, bool shared, int *broken) {
     return n;
 }
 
-// (the oldest go past GHOST_KEEP: names sort by date)
+// ---------------------------------------------------------------- the orders of a course's matches
+// A match's courses are those of runs on its first course, so that they hold past it. Until 2027-01-01 always those of
+// the longest one: a player who kept picking the same course met the same courses after it every time (1-1, 7-2, 4-4,
+// 8-4: discussion #14), and since each of those matches was recorded on that order too, nearly all runs of a course had
+// come to open with the same courses (50 of 1-1's 53 on the cloud server went on with 3-3, 4-4, 2-2). Now the match
+// takes one of the orders there are runs of, and while a course has few, a match now and then makes up a new one: its
+// player's run is then the first on it.
+static bool same_head(const uint8_t *a, const uint8_t *b) { return !memcmp(a, b, ORDER_HEAD); }
+
+// whether a run made with courses a holds on courses b all the way: the same as far as it can have come (a course takes
+// 15 s at the least; the last places are the real players' own picks)
+static bool same_way(const uint8_t *a, const uint8_t *b, long frames) {
+    long n = frames / 900 + 2;
+    return !memcmp(a, b, (size_t)(n < ORDER_HEAD ? ORDER_HEAD : n > 30 ? 30 : n));
+}
+
+// The orders among the runs idx (of one course, longest first), each by its longest run; at most max
+static int list_orders(const GhostEntry *all, const int *idx, int ni, int *out, int max) {
+    int n = 0;
+    for (int i = 0; i < ni && n < max; i++) {
+        bool known = false;
+        for (int k = 0; k < n && !known; k++) known = same_head(all[out[k]].courses, all[idx[i]].courses);
+        if (!known) out[n++] = idx[i];
+    }
+    return n;
+}
+
+static int by_lasts(GhostEntry *all, int n, int c, int *idx, int max) {  // course c's runs, longest first
+    int ni = 0;
+    for (int i = 0; i < n && ni < max; i++)
+        if (all[i].courses[0] == c) idx[ni++] = i;
+    for (int i = 1; i < ni; i++)
+        for (int j = i; j > 0 && all[idx[j]].lasts > all[idx[j - 1]].lasts; j--) { int t = idx[j]; idx[j] = idx[j - 1]; idx[j - 1] = t; }
+    return ni;
+}
+
+// A new order from course first on: no course again within nine, and none of world 8 right after the first
+static void new_order(uint8_t out[35], int first) {
+    out[0] = (uint8_t)first;
+    for (int i = 1; i < 35; i++) {
+        bool again = true;
+        while (again) {
+            out[i] = (uint8_t)rnd_in(0, i < 5 ? 27 : 31);
+            again = false;
+            for (int k = i > 9 ? i - 9 : 0; k < i && !again; k++) again = out[k] == out[i];
+        }
+    }
+}
+
+// (the oldest go past GHOST_KEEP: names sort by date - but each order's longest run stays, for a few orders a course)
 static void prune(void) {
     DIR *d = opendir(g_cfg.ghost_dir);
     if (!d) return;
@@ -402,7 +456,19 @@ static void prune(void) {
         snprintf(names[n++], 128, "%s", de->d_name);
     }
     closedir(d);
-    for (int k = 0; k < n - GHOST_KEEP; k++) {
+    int gone = n - GHOST_KEEP;
+    if (gone > 0) {
+        GhostEntry *all;
+        int na = list_runs(&all, false, NULL);
+        for (int c = 0; c < 32; c++) {
+            int idx[512], ord[ORDERS_WANTED + 2], no = list_orders(all, idx, by_lasts(all, na, c, idx, 512), ord, ORDERS_WANTED + 2);
+            for (int k = 0; k < no; k++)
+                for (int i = 0; i < n && all[ord[k]].lasts >= ORDER_LASTS; i++)
+                    if (!strcmp(names[i], base_name(all[ord[k]].path))) names[i][0] = 0;
+        }
+        free(all);
+    }
+    for (int k = 0; k < gone; k++) {
         int old = -1;
         for (int i = 0; i < n; i++)
             if (names[i][0] && (old < 0 || strcmp(names[i], names[old]) < 0)) old = i;
@@ -471,26 +537,52 @@ GhostPlan *ghosts_prepare(int bots, int own) {
     else
         for (int c = 0; c < 32; c++)
             if (w[c] && (r -= w[c]) < 0) { gp->first = c; break; }
-    // its runs, up to 12: the 8 longest, then others at random
-    int idx[512], ni = 0;
-    for (int i = 0; i < n && ni < 512; i++)
-        if (all[i].courses[0] == gp->first) idx[ni++] = i;
-    for (int i = 1; i < ni; i++)  // (longest first)
-        for (int j = i; j > 0 && all[idx[j]].lasts > all[idx[j - 1]].lasts; j--) { int t = idx[j]; idx[j] = idx[j - 1]; idx[j - 1] = t; }
-    for (int i = ni - 1; i > 8; i--) {
-        int j = 8 + (int)(rnd() % (uint32_t)(i - 7)), t = idx[i];
-        idx[i] = idx[j], idx[j] = t;
-    }
+    int idx[512], ni = by_lasts(all, n, gp->first, idx, 512);
     if (!ni) {  // (can't be: the course was picked from the runs)
         free(gp), free(all);
         return NULL;
     }
-    memcpy(gp->lead, all[idx[0]].courses, 35);
-    long lead_size = all[idx[0]].lasts;
-    for (int k = 0; k < ni && gp->n < 12 && gp->n < bots; k++) {
+    // Its courses: of the orders with a run that lasts (the longest run's, if none does), each likelier the longer that
+    // run, up to 4 minutes, and not the last match's again - or, while there are few, now and then a new one
+    static uint8_t last[32][ORDER_HEAD];  // (the last match's from each course; only a guess at "again" with many players)
+    static pthread_mutex_t last_lk = PTHREAD_MUTEX_INITIALIZER;
+    int ord[16], no = list_orders(all, idx, ni, ord, 16), good = 0, lead = idx[0];
+    while (good < no && all[ord[good]].lasts >= ORDER_LASTS) good++;  // (longest first)
+    pthread_mutex_lock(&last_lk);
+    if (good < ORDERS_WANTED && chance(g_cfg.new_orders)) gp->fresh = true;
+    else if (good > 1) {
+        long wt[16], sum = 0;
+        for (int k = 0; k < good; k++) {
+            wt[k] = same_head(all[ord[k]].courses, last[gp->first]) ? 0 : all[ord[k]].lasts < 240 * 130 ? all[ord[k]].lasts : 240 * 130;
+            sum += wt[k];
+        }
+        long at = (long)(rnd() % (uint32_t)(sum ? sum : 1));
+        for (int k = 0; k < good; k++)
+            if (wt[k] && (at -= wt[k]) < 0) { lead = ord[k]; break; }
+    }
+    if (gp->fresh) new_order(gp->lead, gp->first);
+    else memcpy(gp->lead, all[lead].courses, 35);
+    memcpy(last[gp->first], gp->lead, ORDER_HEAD);
+    pthread_mutex_unlock(&last_lk);
+    long lead_size = all[lead].lasts;
+    // Its runs, up to 12: the 8 longest, then others at random - first those on the match's courses. (A new order: up to
+    // NEW_ORDER_RUNS; they hold for the first course only, so the other bots play without a run, and the match goes on.)
+    int nsame = 0;
+    for (int i = 0; i < ni && !gp->fresh; i++)
+        if (same_way(all[idx[i]].courses, gp->lead, all[idx[i]].lasts * 60 / 130)) {
+            int t = idx[i];
+            memmove(&idx[nsame + 1], &idx[nsame], sizeof *idx * (size_t)(i - nsame));
+            idx[nsame++] = t;
+        }
+    for (int from = nsame > 8 ? 8 : nsame, to = nsame, pass = 0; pass < 2; pass++, from = nsame > 8 ? nsame : 8, to = ni)
+        for (int i = to - 1; i > from; i--) {
+            int j = from + (int)(rnd() % (uint32_t)(i - from + 1)), t = idx[i];
+            idx[i] = idx[j], idx[j] = t;
+        }
+    for (int k = 0; k < ni && gp->n < (gp->fresh ? NEW_ORDER_RUNS : 12) && gp->n < bots; k++) {
         Ghost *g = ghost_load(all[idx[k]].path);
         if (!g) continue;
-        gp->same[gp->n] = g->same = !memcmp(all[idx[k]].courses, gp->lead, 35);
+        gp->same[gp->n] = g->same = !gp->fresh && same_way(g->courses, gp->lead, g->nin);
         gp->shared += all[idx[k]].shared;
         gp->g[gp->n++] = g;
     }
@@ -503,6 +595,11 @@ GhostPlan *ghosts_prepare(int bots, int own) {
         "without their start, counted as far as seen to hold); this match starts on %d-%d, which has %d (the longest "
         "holds ~%ld s)%s\n", n, courses, shared, broken, unsure, gp->first / 4 + 1, gp->first % 4 + 1, ni,
         lead_size / 130, why);
+    char next[40] = "";
+    for (int i = 1; i < ORDER_HEAD; i++)
+        snprintf(next + strlen(next), sizeof next - strlen(next), " %d-%d", gp->lead[i] / 4 + 1, gp->lead[i] % 4 + 1);
+    LOG("[ghosts] then%s: %s (%d of its runs' orders last, %d in all)\n", next,
+        gp->fresh ? "a new order" : good > 1 ? "one of its orders" : "its longest run's order", good, no);
     free(all);
     if (!gp->n) free(gp), gp = NULL;
     return gp;
@@ -511,8 +608,7 @@ GhostPlan *ghosts_prepare(int bots, int own) {
 void ghosts_apply(Match *m, GhostPlan *gp) {
     for (int i = 0; i < 35; i++) m->run[i] = (GhostRun){0}, m->scripted[i] = m->tile_dead[i] = false;
     if (!gp) return;
-    // the match's courses: the longest run's (course N is player N-1's): that run holds past the first course, and so
-    // does any made in the same match
+    // the match's courses (course N is player N-1's): a run made with them holds past the first course
     for (int i = 0; i < 35; i++)
         if (!m->is_human[i]) m->p[i].level = gp->lead[i];
     int bots[35], nb = 0;
@@ -529,14 +625,18 @@ void ghosts_apply(Match *m, GhostPlan *gp) {
     // going out somewhere along it (a run that breaks: before it does - see "where runs break"; one whose start isn't
     // known: before where it was seen to hold - and none of one not yet seen to hold 30 s, or its copies would all go
     // out within seconds)
+    // (only of runs on the match's courses, if one of those will do: the others go out once the courses differ. In a
+    // match on a new order that is all of them: NEW_ORDER_RUNS bots have a run there)
     int used = 0, copies = 0, wt[34], total = 0, longest = 0;
+    bool same_only = false;
+    for (int k = 0; k < gp->n; k++) same_only |= gp->same[k] && run_holds(gp->g[k]) >= COPY_FRAMES;
     for (int k = 0; k < gp->n; k++)
-        if (run_holds(gp->g[k]) > longest) longest = run_holds(gp->g[k]);
+        if ((gp->same[k] || !same_only) && run_holds(gp->g[k]) > longest) longest = run_holds(gp->g[k]);
     int lasts = longest * 4 / 10 > COPY_FRAMES ? longest * 4 / 10 : COPY_FRAMES;
     if (lasts > longest) lasts = longest;
     for (int k = 0; k < gp->n; k++) {
         int holds = run_holds(gp->g[k]), need = gp->g[k]->sure ? GHOST_MIN_FRAMES : COPY_FRAMES;
-        wt[k] = holds >= lasts && holds >= need ? holds / 60 * (gp->same[k] ? 2 : 1) + 1 : 0;
+        wt[k] = holds >= lasts && holds >= need && (gp->same[k] || !same_only) ? holds / 60 + 1 : 0;
         total += wt[k];
     }
     for (int k = 0; k < gp->n && used < nb; k++) {
@@ -544,7 +644,8 @@ void ghosts_apply(Match *m, GhostPlan *gp) {
         m->run[b] = (GhostRun){.g = gp->g[k], .active = true};
         m->scripted[b] = true;
     }
-    while (used < nb && total > 0) {
+    int with = gp->fresh && nb > NEW_ORDER_RUNS ? NEW_ORDER_RUNS : nb;
+    while (used < with && total > 0) {
         int r = (int)(rnd() % (uint32_t)total), k = 0;
         while (k < gp->n - 1 && (!wt[k] || (r -= wt[k]) >= 0)) k++;
         int b = bots[used++], len = run_holds(gp->g[k]);
@@ -555,7 +656,7 @@ void ghosts_apply(Match *m, GhostPlan *gp) {
         m->scripted[b] = true;
         copies++;
     }
-    LOG("[match %u] all %d bots replay recorded runs of %d-%d: %d runs as they were (%d of them a server's), %d copies\n",
+    LOG("[match %u] %d bots replay recorded runs of %d-%d: %d runs as they were (%d of them a server's), %d copies\n",
         m->gid, used, gp->first / 4 + 1, gp->first % 4 + 1, gp->n, gp->shared, copies);
     // (which bot replays which run - "bot:run", a copy's later start "+ms", its own knockout "/frame" - so a tile
     // death in the log says whose run it was)
@@ -921,6 +1022,11 @@ char *ghosts_bundle(size_t *n) {
             int idx[512], ni = 0;
             for (int i = 0; i < count && ni < 512; i++)
                 if (all[i].courses[0] == c) idx[ni++] = i;
+            // (first the longest run of each order, up to 3: the games' own matches pick among them too)
+            int lng[512], ord[3], no = list_orders(all, lng, by_lasts(all, count, c, lng, 512), ord, 3);
+            int room = 6;
+            for (int k = 0; k < no; k++)
+                if (!k || all[ord[k]].lasts >= ORDER_LASTS) take[ord[k]] = true, room--;
             for (int pass = 0; pass < 2; pass++) {  // (the longest, then the newest - names sort by date)
                 for (int i = 1; i < ni; i++)
                     for (int j = i; j > 0; j--) {
@@ -929,7 +1035,8 @@ char *ghosts_bundle(size_t *n) {
                         if (!before) break;
                         int t = idx[j]; idx[j] = idx[j - 1]; idx[j - 1] = t;
                     }
-                for (int i = 0; i < ni && i < 3; i++) take[idx[i]] = true;
+                for (int i = 0; i < ni && i < 3 && room > (pass ? 0 : 3); i++)
+                    if (!take[idx[i]]) take[idx[i]] = true, room--;
             }
         }
         size_t cap = 3u << 20, len = 0;

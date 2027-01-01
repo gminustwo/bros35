@@ -3,7 +3,7 @@
 #include "match.h"
 
 SrvConfig g_cfg = {.port = 42400, .lobby_wait_s = 20, .max_players = MAX_PLAYERS, .ghost_percent = -1, .enemies = 100,
-                   .own_course = 80, .course0 = -1};
+                   .own_course = 80, .new_orders = 25, .course0 = -1};
 
 #define CONN_MAX 1024  // (connections at once: past this, new ones are turned away)
 // (from one address: a game keeps three - its login, its matchmaking connection, the relay - so this is a household
