@@ -1782,7 +1782,7 @@ extern "C" void launcher_run(const char *root) {
             if (page == MAIN) {
                 // (waiting for the shaders or an update: the panel in front has the input)
                 ImGui::BeginDisabled(wait_shaders || updating);
-                {  // PLAY, SETTINGS, DONATE TO THE SERVER and QUIT close together, QUIT where it always was; the block's top
+                {  // PLAY, SETTINGS, SUPPORT THE SERVER and QUIT close together, QUIT where it always was; the block's top
                    // stays under the title, so CHOOSE A SAVE, UPDATE and SET UP GAME FILES, when shown, each take QUIT
                    // a step lower (all three still clear the bricks and the status line on them)
                     ImGui::PushFont(g_font_menu);
@@ -1851,7 +1851,7 @@ extern "C" void launcher_run(const char *root) {
                     if (menu_item("SET UP GAME FILES", !busy)) page = SETUP;
                 }
                 ImGui::SetCursorPosX(x0);
-                if (menu_item("DONATE TO THE SERVER", true) || g_donate_test) ImGui::OpenPopup("##donate"), g_donate_test = false;
+                if (menu_item("SUPPORT THE SERVER", true) || g_donate_test) ImGui::OpenPopup("##donate"), g_donate_test = false;
                 ImGui::PushFont(g_font_small);
                 donate_popup(s / 1.5f, g_font_menu);  // (its scale is by 1080 lines, s by 720)
                 ImGui::PopFont();

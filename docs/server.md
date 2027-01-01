@@ -79,10 +79,11 @@ the hours people play, where battles start, how they end, the enemies sent and t
   new message when that one was deleted. Without the secret it does nothing. The address is a key to post in the
   channel: it's never in the repo.
 
-### Donations
+### Supporting the server
 
-**DONATE TO THE SERVER** on the game's start screen and **Donate to the server** in its menu (`donate_popup`,
-`runtime/ui/menu.mm`) have a button each for $1, $5, $20, $50 and $100, and one for another amount. They open
+**SUPPORT THE SERVER** on the game's start screen, **Support the server** in its menu's corner and the same heading in
+Settings > Gameplay (`donate_popup` and `donate_rows`, `runtime/ui/menu.mm`) have a button each for $1, $5, $20, $50 and
+$100, and one for another amount. They open
 `https://bros35.gminustwo.workers.dev/donate/<dollars>` or `/donate` in the browser; the stats page's Worker sends
 those on to the payment page set in `site/wrangler.jsonc`, so changing it takes an `npx wrangler@4 deploy`, not a new
 release of the game:

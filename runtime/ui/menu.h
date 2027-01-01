@@ -4,9 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Donations to the server: the start screen's DONATE TO THE SERVER and the menu's button, each opening donate_popup
-// (menu.mm). The stats page's site sends this address, and it + "/<dollars>", on to the payment page (site/src/index.js,
-// docs/server.md "Donations"), so that page can change without a new release.
+// Supporting the server: the start screen's SUPPORT THE SERVER and the menu's button, each opening donate_popup, and the
+// amounts in Settings > Gameplay (menu.mm). The stats page's site sends this address, and it + "/<dollars>", on to the payment page (site/src/index.js,
+// docs/server.md "Supporting the server"), so that page can change without a new release.
 #define BROS35_DONATE_URL "https://bros35.gminustwo.workers.dev/donate"
 
 #ifdef __cplusplus
