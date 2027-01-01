@@ -300,6 +300,37 @@ static void create_device(void) {
     g_vk.output_layer = have12.shaderOutputLayer && have12.shaderOutputViewportIndex;
     g_vk.tex_nonuniform = have12.shaderSampledImageArrayNonUniformIndexing;
     g_vk.tex_pool = g_vk.tex_nonuniform && have12.descriptorBindingPartiallyBound;
+    // The texture pool arrays (shader.h POOL_TEX_N, POOL_SMP_N) are more than some GPUs give a shader stage: 200 textures
+    // and 64 samplers on Intel's integrated graphics on Windows, where every course's sprites failed to build (error -3) and
+    // the course stayed gray (issue #12: an Iris Xe). Sets whose layout is "update after bind" have limits of their own,
+    // over a million there. Only where the plain limits are too low: the others stay as they were. (macOS: as it was)
+    // (test) LARECOMP_VK_POOL_LATE=0 / 1: never / wherever the device can.
+    {
+        VkPhysicalDeviceVulkan12Properties p12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12};
+        vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
+        const VkPhysicalDeviceLimits *l = &p2.properties.limits;
+        bool low = l->maxPerStageDescriptorSampledImages < POOL_TEX_N + 32 || l->maxPerStageDescriptorSamplers < POOL_SMP_N + 32 ||
+                   l->maxPerStageResources < POOL_TEX_N + POOL_SMP_N + 64;
+        bool can = have12.descriptorBindingSampledImageUpdateAfterBind &&
+                   p12.maxPerStageDescriptorUpdateAfterBindSampledImages >= POOL_TEX_N + 32 &&
+                   p12.maxPerStageDescriptorUpdateAfterBindSamplers >= POOL_SMP_N + 32 &&
+                   p12.maxPerStageUpdateAfterBindResources >= POOL_TEX_N + POOL_SMP_N + 64;
+#ifdef __APPLE__
+        low = false;
+#endif
+        const char *e = getenv("LARECOMP_VK_POOL_LATE");
+        g_vk.pool_late = g_vk.tex_pool && can && (e ? atoi(e) != 0 : low);
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mp);
+        LOG("[vk] limits: %u textures and %u samplers a shader stage%s, %u MB of a storage buffer; memory", l->maxPerStageDescriptorSampledImages,
+            l->maxPerStageDescriptorSamplers, g_vk.pool_late ? " (the texture pools' set is updated after binding, which allows more)"
+            : low ? " (too few for the texture pools, and no way around it: courses may stay gray)" : "", l->maxStorageBufferRange >> 20);
+        for (uint32_t i = 0; i < mp.memoryHeapCount; i++)
+            LOG("%s %llu MB%s", i ? "," : "", (unsigned long long)(mp.memoryHeaps[i].size >> 20),
+                mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ? " (the GPU's)" : "");
+        LOG("\n");
+    }
     VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT div = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT,
         .vertexAttributeInstanceRateDivisor = VK_TRUE, .vertexAttributeInstanceRateZeroDivisor = VK_FALSE};
@@ -343,6 +374,7 @@ static void create_device(void) {
                                             .shaderOutputViewportIndex = g_vk.output_layer,
                                             .shaderSampledImageArrayNonUniformIndexing = g_vk.tex_nonuniform,
                                             .descriptorBindingPartiallyBound = g_vk.tex_pool,
+                                            .descriptorBindingSampledImageUpdateAfterBind = g_vk.pool_late,
                                             .bufferDeviceAddress = dlss_exts && have12.bufferDeviceAddress, .pNext = &f13};
     VkPhysicalDeviceVulkan11Features f11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                                             .storageBuffer16BitAccess = VK_TRUE, .pNext = &f12};

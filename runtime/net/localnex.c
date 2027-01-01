@@ -399,6 +399,7 @@ static void start_once(void) {
     if (seed && *seed) c->seed = strtoull(seed, NULL, 0);
     if (getenv("LARECOMP_BOTS_COURSE0")) c->course0 = env_int("LARECOMP_BOTS_COURSE0", 0) & 31;
     c->own_course = env_int("LARECOMP_BOTS_OWN_COURSE", c->own_course);
+    c->new_orders = env_int("LARECOMP_BOTS_NEW_ORDERS", c->new_orders);
     const char *gd = getenv("LARECOMP_GHOST_DIR"), *off = getenv("LARECOMP_GHOSTS");
     bool scripted = getenv("LARECOMP_INPUT") != NULL, ghosts = !(off && !atoi(off));
     c->ghost_dir[0] = 0;

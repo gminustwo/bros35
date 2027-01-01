@@ -23,6 +23,8 @@ typedef struct {
     int enemies;           // the bots' enemies, in percent of their usual rate (0: none)
     int own_course;        // how often a match of one real player and bots starts on the course that player picked, in
                            // percent (when there are runs of it for the bots to replay; else on one the server picks)
+    int new_orders;        // while there are runs on only a few orders of courses after a match's first: how often it takes
+                           // a new one, in percent (ghosts.c)
     bool bots_fast;        // (test) the bots all go out within half a minute
     bool bots_idle;        // (test) the bots only stand in: no knockouts, no enemies, no replays
     bool stats;            // it counts its battles and players for GET /stats (stats.c): the program only

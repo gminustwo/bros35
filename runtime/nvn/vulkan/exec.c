@@ -33,15 +33,57 @@
 // Shaders find global memory through gbase (a window placed anywhere in the heap): on macOS (GMEM_WINDOW), and where
 // the heap doesn't fit in one allocation (AMD's Windows driver: 2 GB of the 3.25 GB) - there the window ends at the top
 // of the game's memory pools (gmem_want). (test) LARECOMP_VK_GMEM_WINDOW=0 / 1: off / on whatever the device.
+static bool gmem_none(void);
+long vk_test_heap_mb(void);  // (textures.c: LARECOMP_VK_HEAP_MB)
 static bool gmem_windowed(void) {
     static _Atomic int on = -1;  // (the shader translators' threads ask too; the device is made before them)
     int v = atomic_load(&on);
     if (v < 0) {
         const char *e = getenv("LARECOMP_VK_GMEM_WINDOW");
-        v = e ? atoi(e) != 0 : GMEM_WINDOW || (!g_vk.host_import && !g_vk.dmabuf_import) || (g_vk.max_alloc && (g_vk.max_alloc & ~0xFFFFull) < HEAP_MAX);
+        v = e ? atoi(e) != 0 : GMEM_WINDOW || gmem_none() || (g_vk.max_alloc && (g_vk.max_alloc & ~0xFFFFull) < HEAP_MAX);
         atomic_store(&on, v);
     }
     return v;
+}
+
+// No import of the guest heap: vertices and indices are copied for each draw, and the text shader gets its one small
+// buffer by itself (stage_set). First for phones, whose GPUs have no such import; also where the import costs more than it
+// gives (v1.0.5's logs on PCs with 8 GB of memory, issues #11 and #12):
+// - a GPU that lets a shader see less of a buffer than the heap is long (1 GB on Intel's integrated graphics): the text's
+//   buffers lie ~3 GB into it, past what it may read;
+// - a GPU whose memory for this is small: an import counts in full, and Windows gives an integrated GPU half of the PC's
+//   memory. On an 8 GB PC the heap's 3.2 GB were most of its 3.9, and the 35-Player Battle screen's textures no longer fit.
+// (macOS imports the game's memory pools only, GMEM_WINDOW; a heap that comes as dma-bufs is ordinary memory: Linux)
+// (test) LARECOMP_VK_NO_GMEM=1 / 0: no import / the import whatever the device.
+static bool gmem_none(void) {
+    static _Atomic int none = -1;
+    int v = atomic_load(&none);
+    if (v >= 0) return v;
+    const char *e = getenv("LARECOMP_VK_NO_GMEM");
+    bool can = g_vk.host_import || g_vk.dmabuf_import, set = e != NULL;
+    v = !can || (set && atoi(e) != 0);
+    if (!v && !set && !GMEM_WINDOW && !g_vk.dmabuf_import) {
+        // (the memory an import counts against: the PC's own, or the one memory an integrated GPU has)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mp);
+        uint64_t sys = 0, any = 0;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+            if (!(mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) continue;
+            uint64_t size = mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size;
+            if (size > any) any = size;
+            if (!(mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && size > sys) sys = size;
+        }
+        if (!sys) sys = any;
+        if (vk_test_heap_mb()) sys = (uint64_t)vk_test_heap_mb() << 20;
+        const char *why = NULL;
+        if (g_vk.props.limits.maxStorageBufferRange < HEAP_MAX && !(g_vk.max_alloc && g_vk.max_alloc <= g_vk.props.limits.maxStorageBufferRange))
+            why = "shaders here can't see that far into a buffer";
+        else if (sys / 2 < HEAP_MAX) why = "it would take most of the memory the GPU can use";
+        if (why) v = 1, LOG("[vk] guest heap not imported: %s (%u MB of a buffer, %llu MB of memory); vertices are copied\n", why,
+                            g_vk.props.limits.maxStorageBufferRange >> 20, (unsigned long long)(sys >> 20));
+    }
+    int unset = -1;
+    return atomic_compare_exchange_strong(&none, &unset, v) ? v : unset;
 }
 
 static uint64_t stat_draws, stat_skipped, stat_passes, stat_dispatches, stat_wait_ns, stat_flushes, stat_feedback_copies;
@@ -79,6 +121,8 @@ typedef struct {
     uint64_t seq;
     VkDescriptorPool pools[16];
     int npools, cur_pool;
+    VkDescriptorPool late[4];  // (g_vk.pool_late) the texture pools' sets: pool_set
+    int nlate, cur_late;
 } Sub;
 static Sub subs[SUBS];
 static int cur_sub;
@@ -385,7 +429,8 @@ static Sub *sub(void) {
             s->ts = false;
         }
         for (int i = 0; i < s->npools; i++) vkResetDescriptorPool(g_vk.dev, s->pools[i], 0);
-        s->cur_pool = 0;
+        for (int i = 0; i < s->nlate; i++) vkResetDescriptorPool(g_vk.dev, s->late[i], 0);
+        s->cur_pool = s->cur_late = 0;
         s->seq = submit_seq + 1;
         s->main_begun = s->upload_begun = false;
     }
@@ -680,6 +725,27 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
         VkResult r = vkAllocateDescriptorSets(g_vk.dev, &ai, &set);
         if (r == VK_SUCCESS) return set;
         s->cur_pool++;
+    }
+}
+
+// A set of the texture pool arrays where they need an "update after bind" layout (g_vk.pool_late): from descriptor pools
+// of that kind, which count against a limit of their own for all of them - so not vk_alloc_set's large ones.
+static VkDescriptorSet late_alloc_set(VkDescriptorSetLayout layout) {
+    Sub *s = sub();
+    for (;;) {
+        if (s->cur_late == s->nlate) {
+            if (s->nlate == (int)(sizeof s->late / sizeof *s->late)) FATAL("descriptor pools exhausted (the texture pools')\n");
+            VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4 * POOL_TEX_N}, {VK_DESCRIPTOR_TYPE_SAMPLER, 4 * POOL_SMP_N}};
+            VkDescriptorPoolCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                             .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, .maxSets = 4,
+                                             .poolSizeCount = 2, .pPoolSizes = sizes};
+            VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &ci, NULL, &s->late[s->nlate++]));
+        }
+        VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                          .descriptorPool = s->late[s->cur_late], .descriptorSetCount = 1, .pSetLayouts = &layout};
+        VkDescriptorSet set;
+        if (vkAllocateDescriptorSets(g_vk.dev, &ai, &set) == VK_SUCCESS) return set;
+        s->cur_late++;
     }
 }
 
@@ -3983,7 +4049,7 @@ static uint64_t gmem_tried_lo, gmem_tried_hi;  // the window last attempted (gme
 
 static VkDescriptorBufferInfo gmem_info(void) {
     static int off = -1;
-    if (off < 0) off = getenv("LARECOMP_VK_NO_GMEM") != NULL || (!g_vk.host_import && !g_vk.dmabuf_import);
+    if (off < 0) off = gmem_none();
     if (gmem_ndead) gmem_free_dead(false);
     uint64_t lo, hi;
     // (macOS: only the first window is made here, with draws recorded - gmem_grow grows it, between command lists)
@@ -4576,10 +4642,12 @@ static VkDescriptorSetLayout pool_layout(void) {
     if (l) return l;
     VkDescriptorSetLayoutBinding b[2] = {{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, POOL_TEX_N, VK_SHADER_STAGE_ALL_GRAPHICS, NULL},
                                          {1, VK_DESCRIPTOR_TYPE_SAMPLER, POOL_SMP_N, VK_SHADER_STAGE_ALL_GRAPHICS, NULL}};
-    VkDescriptorBindingFlags fl[2] = {VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
+    VkDescriptorBindingFlags f = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | (g_vk.pool_late ? VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT : 0);
+    VkDescriptorBindingFlags fl[2] = {f, f};
     VkDescriptorSetLayoutBindingFlagsCreateInfo bf = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
                                                       .bindingCount = 2, .pBindingFlags = fl};
     VkDescriptorSetLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .pNext = &bf,
+                                          .flags = g_vk.pool_late ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT : 0,
                                           .bindingCount = 2, .pBindings = b};
     VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &ci, NULL, &l));
     return l;
@@ -4596,7 +4664,7 @@ static VkDescriptorSet pool_set(void) {
     if (cur && key.seq == s->seq && key.frame == frame && key.tp == tp && key.sp == spl && key.tgen == (tp ? tp->gen : 0) &&
         key.sgen == (spl ? spl->gen : 0) && key.vgen == vk_view_gen)
         return cur;
-    VkDescriptorSet ds = vk_alloc_set(pool_layout());
+    VkDescriptorSet ds = g_vk.pool_late ? late_alloc_set(pool_layout()) : vk_alloc_set(pool_layout());
     int nt = tp ? (tp->hi < POOL_TEX_N ? tp->hi : POOL_TEX_N) : 0, ns = spl ? (spl->hi < POOL_SMP_N ? spl->hi : POOL_SMP_N) : 0;
     VkDescriptorImageInfo *ti = calloc((size_t)nt + (size_t)ns + 1, sizeof *ti), *si = ti + nt;
     for (int i = 0; i < nt; i++) {

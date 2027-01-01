@@ -42,6 +42,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--ghosts") && i + 1 < argc) snprintf(g_cfg.ghost_dir, sizeof g_cfg.ghost_dir, "%s", argv[++i]);
         else if (!strcmp(a, "--no-ghosts")) ghosts = false;
         else if (!strcmp(a, "--own-course")) g_cfg.own_course = arg_int(argc, argv, &i, 0, 100);
+        else if (!strcmp(a, "--new-orders")) g_cfg.new_orders = arg_int(argc, argv, &i, 0, 100);
         else if (!strcmp(a, "--no-log-files")) log_files = false;
         // (tests)
         else if (!strcmp(a, "--bots-fast")) g_cfg.bots_fast = true;

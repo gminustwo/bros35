@@ -26,6 +26,7 @@ On Google Cloud, in a Docker container: `server/cloud/DEPLOY.md`.
 | `--ghosts DIR` | `ghosts/` next to the program | where the players' recorded runs and their habits (`habits.txt`) are kept |
 | `--no-ghosts` | | no recorded runs: the bots wait at the start of their courses |
 | `--own-course P` | 80 | how often a player alone with bots starts on the course they picked, in percent (when the bots have runs of it; else the server picks) |
+| `--new-orders P` | 25 | while the bots' runs of a course go on with only a few orders of courses: how often a match on it tries a new one, in percent |
 | `--no-log-files` | | log to the console only, not `logs/` (under systemd, the journal keeps it) |
 | `--selftest` | | checks the built-in cryptography against published test vectors |
 
@@ -48,7 +49,7 @@ it from its runs at the start.
 Besides the game's connections, the game server's port answers seven plain HTTP requests, each then closed:
 `GET /status` (how many players wait for a match: a game on Bot matches: Auto asks it before each battle, and plays
 bots on its own computer only when it gets no answer), `GET /runs` (recorded runs for games' own bot
-matches: of each course its 3 longest and its 3 newest, at most 3 MB, made again at most every 5 minutes),
+matches: of each course the longest of up to 3 orders, its 3 longest and its newest, 6 at most, at most 3 MB, made again at most every 5 minutes),
 `GET /habits` (the habits lines), `GET /stats` (the server's numbers: the stats page, below), `POST /runs` (a run a game recorded in a bot match on its own computer, kept
 like the runs played here), `POST /ranking/<method>` (a game's Coin Ranking call, from its bot matches: below) and
 `POST /player` (whose an older player id is: below). They hold only button presses and numbers: no names, no accounts, no addresses
@@ -186,13 +187,20 @@ matchmaking, then eagle (WebSocket, bit-packed packets) for the match. The serve
   only 25% + 10% per course with runs of matches did, at most 80%, and only up to three bots per run: the other tiles
   stood still, so players saw the bots move in one match and not in the next). The match starts on a course at random:
   any course with a run that lasts (30 s or more), each as likely - so every bot has a run to replay (none: any
-  course with runs). Its courses are its longest run's, so that run holds all the way.
+  course with runs). The courses after it are those of some of its runs, so that those hold all the way: one of the
+  orders with a run of 75 s or more, likelier the longer that run, and not the last match's again. Until 2027-01-01 they
+  were always the longest run's, so a player who kept the same pick met the same courses every time (discussion #14) -
+  and as those matches were recorded on that order too, nearly all runs of a course had come to go the same way (50 of
+  1-1's 53 on the cloud server). So while a course has fewer than 4 such orders, 1 match in 4 on it takes a new one
+  (`--new-orders`): up to 20 bots replay runs, which hold for the first course, and the others play without one. Its
+  player's run is then the first on that order. The longest run of each order is kept past the newest 300 (up to 6
+  orders a course) and goes out first in `GET /runs`.
   **A player alone with bots mostly starts on the course they picked** (since 2026-12-06): in 80% of those matches
   (`--own-course`) the server asks for that course as player 0 when it's one of those courses (with no runs at all,
   always). A match starts on player 0's pick, and player 0 is the server's, so before this a match never started on
   the player's own. Matches of several real players still start on a course the server picks.
-  Up to 12 of its runs each play once as they were (the 8 longest, then others), and the other bots replay copies of
-  the ones that last (30 s or more, and 40% of the longest), likelier the longer. A copy is the same run frame for
+  Up to 12 of its runs each play once as they were (first those on the match's courses, the 8 longest, then others), and
+  the other bots replay copies of the ones on the match's courses that last (30 s or more, and 40% of the longest), likelier the longer. A copy is the same run frame for
   frame, started 0.25 - 4 s later in time: a game plays another player's course only as that player's input comes in,
   so the course waits for it. (Until 2026-11-29 a copy started with 15 - 240 idle frames instead: its Mario stood while
   the course's enemies came on, his recorded jumps then missed them, and nearly every copy died in its tile within
