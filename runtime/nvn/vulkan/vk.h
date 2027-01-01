@@ -47,6 +47,7 @@ typedef struct {
     bool tex_nonuniform;  // sampler arrays indexed per pixel (shaderSampledImageArrayNonUniformIndexing: the translator's
                           // bindless texture arrays; without it those programs are left out)
     bool tex_pool;  // the texture pool arrays (exec.c pool_set) can be partly written (descriptorBindingPartiallyBound)
+    bool pool_late;  // ... and are more than a shader stage may have here, unless their set is "update after bind" (device.c)
     bool occlusion_precise;  // occlusion queries count samples (occlusionQueryPrecise), not just any-passed
     bool geometry;  // geometry shaders (geometryShader): programs with one are translated with it (else exec.c gs_emul)
     bool clip_distance;  // gl_ClipDistance (shaderClipDistance): vertex shaders' clip distances kept (maxwell_clip_distances)
