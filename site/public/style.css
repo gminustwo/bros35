@@ -141,8 +141,8 @@ footer p { margin: 0 0 .8rem; max-width: 58ch; }
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.4rem; margin-top: 1.2rem; }
 .button { padding: .65rem 1.1rem; background: #b8240f; border: 2px solid var(--coin); border-radius: 8px; color: #fff; font-weight: 600; text-decoration: none; }
 .button:hover { background: #d62b18; }
-.coffee { background: #ffdd00; border-color: #a87f00; color: #30200c; }
-.coffee:hover { background: #ffec6e; }
+.donate { background: #ffdd00; border-color: #a87f00; color: #30200c; }
+.donate:hover { background: #ffec6e; }
 
 @media (max-width: 780px) {
   main, footer { grid-template-columns: minmax(0, 1fr); }

@@ -7,13 +7,17 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false }, // (its logs would keep visitors' addresses)
-  "assets": { "directory": "public" },   // (served without running the Worker: only /api/stats does)
+  "assets": { "directory": "public" },   // (served without running the Worker: only /api/stats and /donate do)
   "triggers": { "crons": ["*/5 * * * *"] }, // (the stats' message on Discord: src/discord.js)
   "durable_objects": { "bindings": [{ "name": "STATS", "class_name": "Stats" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Stats"] }],
   "ratelimits": [{ "name": "LOOK", "namespace_id": "35001", "simple": { "limit": 30, "period": 60 } }],
   "vars": {
     // the bros35 server (Google's own name for its address: a Worker can't fetch from a bare IP address)
-    "ORIGIN": "http://179.199.66.34.bc.googleusercontent.com:42400"
+    "ORIGIN": "http://179.199.66.34.bc.googleusercontent.com:42400",
+    // the game's donation buttons (docs/server.md, "Donations"): the page where the donor picks the amount, and the
+    // one that opens at an amount, with {dollars} or {cents} in its address ("": none, so every button opens the first)
+    "DONATE": "https://buymeacoffee.com/rengar",
+    "DONATE_AMOUNT": ""
   }
 }

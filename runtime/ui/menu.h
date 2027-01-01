@@ -4,9 +4,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Where players can support the project (the README's Buy Me a Coffee badge): the start screen's BUY ME A COFFEE and the
-// menu's button
-#define BROS35_SUPPORT_URL "https://buymeacoffee.com/rengar"
+// Donations to the server: the start screen's DONATE TO THE SERVER and the menu's button, each opening donate_popup
+// (menu.mm). The stats page's site sends this address, and it + "/<dollars>", on to the payment page (site/src/index.js,
+// docs/server.md "Donations"), so that page can change without a new release.
+#define BROS35_DONATE_URL "https://bros35.gminustwo.workers.dev/donate"
 
 #ifdef __cplusplus
 extern "C" {

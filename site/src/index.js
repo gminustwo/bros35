@@ -1,6 +1,7 @@
 // The bros35 server's stats page: the page itself is public/; this answers its /api/stats with the server's own
 // GET /stats (server/stats.c). One object (Stats) asks the server, at most every 30 seconds however many people
-// look, and keeps the last answer for when the server can't be reached.
+// look, and keeps the last answer for when the server can't be reached. It also sends /donate, the game's donation
+// buttons, on to the payment page.
 import { DurableObject } from "cloudflare:workers";
 import { message, send } from "./discord.js";
 
@@ -73,9 +74,23 @@ export class Stats extends DurableObject {
   }
 }
 
+// /donate/<dollars> and /donate (the donor picks the amount), from the game's start screen and menu: on to the payment
+// page named in wrangler.jsonc. Nothing about the visitor is kept. null: another address.
+export function donate(path, env) {
+  const m = /^\/donate(?:\/([1-9]\d{0,2}))?\/?$/.exec(path);
+  if (!m) return null;
+  const to = m[1] && env.DONATE_AMOUNT
+    ? env.DONATE_AMOUNT.replace("{dollars}", m[1]).replace("{cents}", `${m[1]}00`)
+    : env.DONATE;
+  return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+}
+
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== "/api/stats") return new Response("Not found", { status: 404 });
+    const path = new URL(request.url).pathname;
+    const payment = donate(path, env);
+    if (payment) return payment;
+    if (path !== "/api/stats") return new Response("Not found", { status: 404 });
     if (request.method !== "GET") return new Response("Only GET", { status: 405, headers: { Allow: "GET" } });
     const { success } = await env.LOOK.limit({ key: request.headers.get("CF-Connecting-IP") ?? "local" });
     if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
