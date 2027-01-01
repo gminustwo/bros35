@@ -17,7 +17,7 @@
     "ORIGIN": "http://179.199.66.34.bc.googleusercontent.com:42400",
     // the game's donation buttons (docs/server.md, "Donations"): the page where the donor picks the amount, and the
     // one that opens at an amount, with {dollars} or {cents} in its address ("": none, so every button opens the first)
-    "DONATE": "https://buymeacoffee.com/rengar",
-    "DONATE_AMOUNT": ""
+    "DONATE": "https://buy.stripe.com/8x29AV678e3g3ZN3Oc5Rm00",
+    "DONATE_AMOUNT": "https://buy.stripe.com/8x29AV678e3g3ZN3Oc5Rm00?prefilled_amount={cents}"
   }
 }

@@ -87,10 +87,12 @@ the hours people play, where battles start, how they end, the enemies sent and t
 those on to the payment page set in `site/wrangler.jsonc`, so changing it takes an `npx wrangler@4 deploy`, not a new
 release of the game:
 
-- `DONATE`: the page where the donor picks the amount (Buy Me a Coffee, whose links can't name one).
-- `DONATE_AMOUNT`: a page that opens at the amount, with `{dollars}` or `{cents}` in its address. A Stripe payment link
-  on which customers choose what to pay: `https://donate.stripe.com/<link>?prefilled_amount={cents}`; its smallest
-  amount has to be $1 or less and its largest $100 or more. Empty, every button opens `DONATE`.
+- `DONATE`: the page where the donor picks the amount.
+- `DONATE_AMOUNT`: a page that opens at the amount, with `{dollars}` or `{cents}` in its address. Empty, every button opens
+  `DONATE`.
+
+Both are one Stripe payment link on which customers choose what to pay, `DONATE_AMOUNT` with `?prefilled_amount={cents}`
+after it: the link's smallest amount has to be $1 or less and its largest $100 or more, or Stripe leaves the amount out.
 
 The game and the Worker keep no record of who pressed what; the game's log only says that the page was opened.
 
