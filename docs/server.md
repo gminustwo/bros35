@@ -79,6 +79,21 @@ the hours people play, where battles start, how they end, the enemies sent and t
   new message when that one was deleted. Without the secret it does nothing. The address is a key to post in the
   channel: it's never in the repo.
 
+### Donations
+
+**DONATE TO THE SERVER** on the game's start screen and **Donate to the server** in its menu (`donate_popup`,
+`runtime/ui/menu.mm`) have a button each for $1, $5, $20, $50 and $100, and one for another amount. They open
+`https://bros35.gminustwo.workers.dev/donate/<dollars>` or `/donate` in the browser; the stats page's Worker sends
+those on to the payment page set in `site/wrangler.jsonc`, so changing it takes an `npx wrangler@4 deploy`, not a new
+release of the game:
+
+- `DONATE`: the page where the donor picks the amount (Buy Me a Coffee, whose links can't name one).
+- `DONATE_AMOUNT`: a page that opens at the amount, with `{dollars}` or `{cents}` in its address. A Stripe payment link
+  on which customers choose what to pay: `https://donate.stripe.com/<link>?prefilled_amount={cents}`; its smallest
+  amount has to be $1 or less and its largest $100 or more. Empty, every button opens `DONATE`.
+
+The game and the Worker keep no record of who pressed what; the game's log only says that the page was opened.
+
 ### On Linux as a service
 
 `server/linux/install.sh` sets it up as a systemd service (tested on a Raspberry Pi 4 with 64-bit Ubuntu): copy

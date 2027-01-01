@@ -38,6 +38,7 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 // ------------------------------------------------------------------ state shared with the main thread
 static std::atomic<bool> g_open{false};
 static std::atomic<bool> g_text_busy{false};  // a text field / the on-screen keyboard has the keys (render thread: ui_text_busy)
+static std::atomic<bool> g_close_popups{false};  // the menu was closed (F1) with a dialog up: gone when it opens again
 static std::atomic<bool> g_want_fullscreen_apply{false};
 static std::atomic<int> g_session_fullscreen{-1};
 static bool window_fullscreen(void) {
@@ -83,7 +84,7 @@ static void set_open(bool open) {
         menu_tabs_focus(!opened);  // selected one
         opened = true;
     }
-    else { settings_save(); osk_cancel(); g_text_busy = false; }
+    else { settings_save(); osk_cancel(); g_text_busy = false; g_close_popups = true; }
 }
 
 static ImGuiKey key_from_scancode(SDL_Scancode sc) {
@@ -1401,7 +1402,7 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, v
 // grid, rounded corners, a glowing gold frame and a fainter one inside it; the title in the middle between two lines,
 // and a close X in the corner. Drawn into the current window (its background
 // left clear); true when the X was clicked.
-static float g_header_left;  // (menu_render: the room its coffee button takes at the left, 0 none)
+static float g_header_left;  // (menu_render: the room its donate button takes at the left, 0 none)
 bool menu_window_header(float scale, ImFont *title_font) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     {
@@ -1443,38 +1444,129 @@ bool menu_window_header(float scale, ImFont *title_font) {
     return close;
 }
 
-// The menu's Buy Me a Coffee button, in its top left corner on every page (user 2026-12-29): a yellow pill with a cup.
-// `at`: the header's left end. By touch, by mouse, and with a controller up from the tabs.
-static const char k_coffee[] = "Buy Me a Coffee";
-static float coffee_width(float scale) { return ImGui::CalcTextSize(k_coffee).x + 78 * scale; }
-static void coffee_button(ImVec2 at, float scale) {
-    ImVec2 keep = ImGui::GetCursorScreenPos(), size(coffee_width(scale), 46 * scale);
+// Donations to the server (user 2027-01-01; Buy Me a Coffee's button before): a yellow pill with a heart in the menu's
+// top left corner on every page, and the start screen's DONATE TO THE SERVER (launcher.mm). Both open the same dialog.
+static const char k_donate[] = "Donate to the server";
+static const ImU32 DONATE_INK = IM_COL32(48, 28, 12, 255);
+static void donate_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float r, bool hot, float scale) {
+    theme::box_fill(dl, a, b, r, hot ? IM_COL32(255, 236, 110, 255) : IM_COL32(255, 221, 0, 255));
+    if (hot) theme::box_line(dl, a, b, r, IM_COL32(255, 255, 255, 255), 2.5f * scale);
+}
+
+// `at`: the header's left end. By touch, by mouse, and with a controller up from the tabs. True when pressed.
+static float donate_width(float scale) { return ImGui::CalcTextSize(k_donate).x + 78 * scale; }
+static bool donate_button(ImVec2 at, float scale) {
+    ImVec2 keep = ImGui::GetCursorScreenPos(), size(donate_width(scale), 46 * scale);
     ImGui::SetCursorScreenPos(at);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    bool pressed = ImGui::InvisibleButton("##coffee", size, ImGuiButtonFlags_EnableNav);
+    bool pressed = ImGui::InvisibleButton("##donatebutton", size, ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
     bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    const ImU32 dark = IM_COL32(48, 28, 12, 255), yellow = hot ? IM_COL32(255, 236, 110, 255) : IM_COL32(255, 221, 0, 255);
-    ImVec2 b(at.x + size.x, at.y + size.y);
-    theme::box_fill(dl, at, b, size.y * 0.5f, yellow);
-    if (hot) theme::box_line(dl, at, b, size.y * 0.5f, IM_COL32(255, 255, 255, 255), 2.5f * scale);
-    // the cup, its handle and the steam
-    float x = at.x + 22 * scale, y = at.y + 19 * scale, w = 20 * scale, h = 16 * scale, t = 2.6f * scale;
-    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), dark, 6 * scale, ImDrawFlags_RoundCornersBottom);
-    dl->AddCircle(ImVec2(x + w, y + h * 0.42f), 5 * scale, dark, 0, t);
-    for (int i = 0; i < 2; i++) {
-        float sx = x + (6 + 8 * i) * scale;
-        dl->AddBezierCubic(ImVec2(sx, y - 3 * scale), ImVec2(sx - 4 * scale, y - 6 * scale), ImVec2(sx + 4 * scale, y - 8 * scale),
-                           ImVec2(sx, y - 11 * scale), dark, 2 * scale);
+    donate_pill(dl, at, ImVec2(at.x + size.x, at.y + size.y), size.y * 0.5f, hot, scale);
+    // the heart: two halves, each a curve from the notch over the top and down to the tip
+    const float w = 13 * scale, x = at.x + 34 * scale, y = at.y + size.y * 0.5f - 5 * scale;
+    for (int side = -1; side <= 1; side += 2) {
+        dl->PathLineTo(ImVec2(x, y));
+        dl->PathBezierCubicCurveTo(ImVec2(x + side * w * 0.25f, y - w * 0.85f), ImVec2(x + side * w * 1.35f, y - w * 0.60f),
+                                   ImVec2(x + side * w, y + w * 0.30f));
+        dl->PathLineTo(ImVec2(x, y + w * 1.35f));
+        dl->PathFillConcave(IM_COL32(214, 36, 20, 255));
     }
-    ImVec2 ts = ImGui::CalcTextSize(k_coffee);
-    dl->AddText(ImVec2(at.x + 56 * scale, at.y + (size.y - ts.y) * 0.5f), dark, k_coffee);
+    ImVec2 ts = ImGui::CalcTextSize(k_donate);
+    dl->AddText(ImVec2(at.x + 56 * scale, at.y + (size.y - ts.y) * 0.5f), DONATE_INK, k_donate);
     ImGui::SetCursorScreenPos(keep);
-    if (pressed) {
-        LOG("[menu] opening Buy Me a Coffee\n");
-        if (!SDL_OpenURL(BROS35_SUPPORT_URL)) LOG("[menu] Buy Me a Coffee didn't open: %s\n", SDL_GetError());
+    return pressed;
+}
+
+// The dialog: $1, $5, $20, $50 and $100, or another amount, each opening the payment page in the browser. Opened with
+// ImGui::OpenPopup("##donate") from the window this is called in; scale: 1 at 1080 lines. The log doesn't say how much
+// (players attach it to bug reports).
+void donate_popup(float scale, ImFont *title_font) {
+    static const int amounts[] = {1, 5, 20, 50, 100};
+    static char unopened[sizeof BROS35_DONATE_URL + 8];  // (no browser opened: the address to type instead)
+    static int focus_frames;
+    const int n = IM_ARRAYSIZE(amounts);
+    const float gap = 16 * scale, pad = 48 * scale;
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(fminf(ds.x * 0.9f, n * 160 * scale + (n - 1) * gap + 2 * pad), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 40 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 24 * scale);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::panel);
+    bool open = ImGui::BeginPopupModal("##donate", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    if (!open) {
+        unopened[0] = 0, focus_frames = 0;
+        return;
     }
+    ImGui::PushFont(title_font);
+    ImGui::TextColored(theme::heading, "DONATE TO THE SERVER");
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 10 * scale));
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted("Donations go toward running bros35's online server.");
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 14 * scale));
+
+    int chosen = -1;  // (0: another amount)
+    const ImVec2 size((ImGui::GetContentRegionAvail().x - (n - 1) * gap) / n, 84 * scale);
+    for (int i = 0; i < n; i++) {
+        char label[8];
+        snprintf(label, sizeof label, "$%d", amounts[i]);
+        if (i) ImGui::SameLine(0, gap);
+        ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+        if (ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav)) chosen = amounts[i];
+        ImGui::PopStyleColor();
+        if (!i && focus_frames < 3) {  // (the dialog's first frames: the controller's cursor here, shown - as sync_popup's)
+            ImGui::SetItemDefaultFocus();
+            ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+            ImGui::SetNavCursorVisible(true);
+            focus_frames++;
+        }
+        bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible);
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        donate_pill(dl, a, b, 18 * scale, hot, scale);
+        ImGui::PushFont(title_font);
+        float fs = ImGui::GetFontSize() * 0.8f;
+        ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, label);
+        dl->AddText(ImGui::GetFont(), fs, ImVec2(a.x + (size.x - ts.x) * 0.5f, a.y + (size.y - ts.y) * 0.5f), DONATE_INK, label);
+        ImGui::PopFont();
+    }
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + gap);
+    const ImVec2 wide((ImGui::GetContentRegionAvail().x - gap) * 0.5f, 60 * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14 * scale);
+    if (ImGui::Button("Another amount", wide)) chosen = 0;
+    ImGui::SameLine(0, gap);
+    bool close = ImGui::Button("Not now", wide) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                 ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(0, 10 * scale));
+    ImGui::PushTextWrapPos(0);
+    if (unopened[0]) ImGui::TextColored(theme::warn, "Your browser didn't open. The page is %s", unopened);
+    else ImGui::TextDisabled("You pay in your browser, and only once you confirm it there.");
+    ImGui::PopTextWrapPos();
+
+    if (chosen >= 0) {
+        char url[sizeof unopened];
+        if (chosen) snprintf(url, sizeof url, "%s/%d", BROS35_DONATE_URL, chosen);
+        else snprintf(url, sizeof url, "%s", BROS35_DONATE_URL);
+        if (getenv("LARECOMP_NO_BROWSER")) {  // (test: the address in the log, no browser)
+            LOG("[menu] test: would open %s\n", url);
+            close = true;
+        } else if (SDL_OpenURL(url)) {
+            LOG("[menu] opening the donation page\n");
+            close = true;
+        } else {
+            LOG("[menu] the donation page didn't open: %s\n", SDL_GetError());
+            snprintf(unopened, sizeof unopened, "%s", url);
+        }
+    }
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 // The on-screen buttons of a course (runtime/hle/touchpad.c), see-through so the game shows under them; pressed ones light
@@ -1605,6 +1697,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     }
 
     if (open) {
+        if (g_close_popups.exchange(false) && ImGui::GetCurrentContext()->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, false);
         // dim the game behind the menu
         ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));
         float w = fminf(io.DisplaySize.x * 0.9f, 1500 * scale), h = io.DisplaySize.y - 2 * 18 * scale;  // (all the height: a slim margin)
@@ -1619,10 +1712,10 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         // (B / Esc close it too. "Title screen" - rt_request_reboot(RT_REBOOT_TITLE) - is to find a new home; user
         // 2026-10-11.)
         ImVec2 corner = ImGui::GetCursorScreenPos();
-        g_header_left = corner.x - ImGui::GetWindowPos().x + coffee_width(scale) + 22 * scale;
+        g_header_left = corner.x - ImGui::GetWindowPos().x + donate_width(scale) + 22 * scale;
         if (menu_window_header(scale, g_font_big)) set_open(false);
-        g_header_left = 0;  // (the start screen's Settings has the header too, and its own BUY ME A COFFEE)
-        coffee_button(corner, scale);
+        g_header_left = 0;  // (the start screen's Settings has the header too; DONATE TO THE SERVER is on its main page)
+        if (donate_button(corner, scale)) ImGui::OpenPopup("##donate");
 
         bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the
         tabs_body(scale, true, NULL);                                                                          //  pages run)
@@ -1631,6 +1724,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         if (!any_popup && !typing && !ui_text_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
             set_open(false);
+        donate_popup(scale, g_font_big);  // (after the check above: the B that closes it doesn't close the menu too)
         ImGui::PopFont();
         g_font_big = keep_big;
         ImGui::End();

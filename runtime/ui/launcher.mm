@@ -832,6 +832,7 @@ static bool g_menu_small;  // sub pages: buttons in the small font
 void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, void (*prelaunch)(float));  // menu.mm
 bool menu_window_header(float scale, ImFont *title_font);  // menu.mm
 bool menu_key_event(const SDL_Event *e, void (*emit)(ImGuiKey key, bool down, void *ctx), void *ctx);  // menu.mm
+void donate_popup(float scale, ImFont *title_font);  // menu.mm
 void menu_tabs_focus(bool first_tab);
 extern int g_tab_request_ext;
 extern "C" void menu_apply_window_requests(void *sdl_window);
@@ -843,6 +844,7 @@ static float g_menu_gap = 0.35f;  // space under each item, in line heights
 // Aspect ratio setting only matters on windows wider than 16:9, so that isn't asked.)
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip)
 static bool g_update_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:update)
+static bool g_donate_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:donate)
 static bool menu_tip(float s) {
     bool go = false;
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -1587,6 +1589,7 @@ extern "C" void launcher_run(const char *root) {
         if (pg && !strncmp(pg + 1, "settings", 8) && pg[9] == ':') g_tab_request_ext = atoi(pg + 10);  // settings:<tab>
         if (pg && !strcmp(pg + 1, "delete")) page = SETUP, g_confirm_delete = true;
         if (pg && !strcmp(pg + 1, "tip")) g_settings.menu_tip_seen = false, g_tip_test = true;
+        if (pg && !strcmp(pg + 1, "donate")) g_donate_test = true;
         if (pg && !strcmp(pg + 1, "update")) g_update_test = true;  // (the UPDATE dialog, once the check has found one)
     }
     // PLAY chosen while the shader pre-load runs (Video > Pre-load shaders): its progress until it's done, then the game
@@ -1779,7 +1782,7 @@ extern "C" void launcher_run(const char *root) {
             if (page == MAIN) {
                 // (waiting for the shaders or an update: the panel in front has the input)
                 ImGui::BeginDisabled(wait_shaders || updating);
-                {  // PLAY, SETTINGS, BUY ME A COFFEE and QUIT close together, QUIT where it always was; the block's top
+                {  // PLAY, SETTINGS, DONATE TO THE SERVER and QUIT close together, QUIT where it always was; the block's top
                    // stays under the title, so CHOOSE A SAVE, UPDATE and SET UP GAME FILES, when shown, each take QUIT
                    // a step lower (all three still clear the bricks and the status line on them)
                     ImGui::PushFont(g_font_menu);
@@ -1848,10 +1851,10 @@ extern "C" void launcher_run(const char *root) {
                     if (menu_item("SET UP GAME FILES", !busy)) page = SETUP;
                 }
                 ImGui::SetCursorPosX(x0);
-                if (menu_item("BUY ME A COFFEE", true)) {  // (supporting the project, as the README's badge links it)
-                    fprintf(stderr, "[launcher] opening Buy Me a Coffee\n");
-                    SDL_OpenURL(BROS35_SUPPORT_URL);
-                }
+                if (menu_item("DONATE TO THE SERVER", true) || g_donate_test) ImGui::OpenPopup("##donate"), g_donate_test = false;
+                ImGui::PushFont(g_font_small);
+                donate_popup(s / 1.5f, g_font_menu);  // (its scale is by 1080 lines, s by 720)
+                ImGui::PopFont();
                 ImGui::SetCursorPosX(x0);
                 if (menu_item("QUIT", true)) exit(0);
                 g_menu_gap = 0.35f;
