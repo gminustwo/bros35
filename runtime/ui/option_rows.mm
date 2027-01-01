@@ -206,6 +206,10 @@ bool opt_action(const char *label, const char *value, const char *desc, bool upp
     return row(label, value ? value : "", false, desc, upper) == 2;
 }
 
+void opt_item_desc(const char *desc) {
+    if (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible) g_desc_focus = desc;
+    if (ImGui::IsItemHovered()) g_desc_hover = desc;
+}
 
 // The eye beside a password: open shows the password, crossed out hides it. A button of its own (mouse, or the
 // controller's cursor), as tall as a row.

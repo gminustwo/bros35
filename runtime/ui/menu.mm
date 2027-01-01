@@ -827,7 +827,77 @@ static void tab_display(void) {
     opt_end();
 }
 
-// Gameplay: the player's name, online play and Discord, live
+// Supporting the server (user 2027-01-01; Buy Me a Coffee's button before): the button in the menu's top left corner and
+// the start screen's SUPPORT THE SERVER (launcher.mm) open a dialog with the amounts (donate_popup, below), and the
+// Gameplay page has them under Online. Each opens the payment page in the browser.
+static const char k_donate[] = "Support the server";
+static const char k_donate_why[] = "Your support helps run bros35's online server.";
+static const int k_amounts[] = {1, 5, 20, 50, 100};
+static const ImU32 DONATE_INK = IM_COL32(48, 28, 12, 255);
+static char g_donate_unopened[sizeof BROS35_DONATE_URL + 8];  // (no browser opened: the address to type instead)
+
+static void donate_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float r, bool hot, float scale) {
+    theme::box_fill(dl, a, b, r, hot ? IM_COL32(255, 236, 110, 255) : IM_COL32(255, 221, 0, 255));
+    if (hot) theme::box_line(dl, a, b, r, IM_COL32(255, 255, 255, 255), 2.5f * scale);
+}
+
+// One amount's button, its label in `font` at `size_px`; true when pressed
+static bool amount_button(const char *label, ImVec2 size, float r, float scale, ImFont *font, float size_px) {
+    ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+    ImGui::PopStyleColor();
+    bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    donate_pill(dl, a, b, r, hot, scale);
+    ImVec2 ts = font->CalcTextSizeA(size_px, FLT_MAX, 0, label);
+    dl->AddText(font, size_px, ImVec2(a.x + (size.x - ts.x) * 0.5f, a.y + (size.y - ts.y) * 0.5f), DONATE_INK, label);
+    return pressed;
+}
+
+// The payment page at that amount (0: the donor picks it there); false: no browser opened (g_donate_unopened). The log
+// doesn't say how much (players attach it to bug reports).
+static bool donate_open(int dollars) {
+    char url[sizeof g_donate_unopened];
+    if (dollars) snprintf(url, sizeof url, "%s/%d", BROS35_DONATE_URL, dollars);
+    else snprintf(url, sizeof url, "%s", BROS35_DONATE_URL);
+    g_donate_unopened[0] = 0;
+    if (getenv("LARECOMP_NO_BROWSER")) LOG("[menu] test: would open %s\n", url);  // (the address in the log, no browser)
+    else if (SDL_OpenURL(url)) LOG("[menu] opening the support page\n");
+    else {
+        LOG("[menu] the support page didn't open: %s\n", SDL_GetError());
+        snprintf(g_donate_unopened, sizeof g_donate_unopened, "%s", url);
+        return false;
+    }
+    return true;
+}
+
+// The Gameplay page's amounts, under the server's settings (user 2027-01-01)
+static void donate_rows(void) {
+    static const char about[] =
+        "Your support helps run bros35's online server, where 35-Player Battles are played.\n\n"
+        "Pick an amount, and the payment page opens in your browser with it filled in. Other lets you enter your own. You "
+        "pay only once you confirm it there.\n\n"
+        "bros35 and its server stay free either way.";
+    opt_section(k_donate);
+    ImGui::PushTextWrapPos(0);
+    if (g_donate_unopened[0]) ImGui::TextColored(theme::warn, "Your browser didn't open. The page is %s", g_donate_unopened);
+    else ImGui::TextUnformatted(k_donate_why);
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 2 * ImGui::GetFontSize() / 34));
+    const int n = IM_ARRAYSIZE(k_amounts) + 1;
+    const float fs = ImGui::GetFontSize(), sc = fs / 34, gap = 8 * sc, h = fs * 1.9f;
+    const ImVec2 size((ImGui::GetContentRegionAvail().x - (n - 1) * gap) / n, h);
+    for (int i = 0; i < n; i++) {
+        char label[8] = "Other";
+        if (i < n - 1) snprintf(label, sizeof label, "$%d", k_amounts[i]);
+        if (i) ImGui::SameLine(0, gap);
+        if (amount_button(label, size, h * 0.26f, sc, ImGui::GetFont(), fs)) donate_open(i < n - 1 ? k_amounts[i] : 0);
+        opt_item_desc(about);
+    }
+}
+
+// Gameplay: the player's name, online play, supporting the server and Discord, live
 static void tab_gameplay(void) {
     opt_begin("##gameplay", ImGui::GetFontSize() / 34);
     opt_section("Player");
@@ -915,6 +985,7 @@ static void tab_gameplay(void) {
             }
         }
     }
+    donate_rows();
     // (Metroid Prime's Camera, Gyro aiming, Skip any cutscene and Suit colors are gone: user 2026-11-27)
 #ifndef __ANDROID__
     opt_section("Discord");
@@ -1444,15 +1515,7 @@ bool menu_window_header(float scale, ImFont *title_font) {
     return close;
 }
 
-// Donations to the server (user 2027-01-01; Buy Me a Coffee's button before): a yellow pill with a heart in the menu's
-// top left corner on every page, and the start screen's DONATE TO THE SERVER (launcher.mm). Both open the same dialog.
-static const char k_donate[] = "Donate to the server";
-static const ImU32 DONATE_INK = IM_COL32(48, 28, 12, 255);
-static void donate_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float r, bool hot, float scale) {
-    theme::box_fill(dl, a, b, r, hot ? IM_COL32(255, 236, 110, 255) : IM_COL32(255, 221, 0, 255));
-    if (hot) theme::box_line(dl, a, b, r, IM_COL32(255, 255, 255, 255), 2.5f * scale);
-}
-
+// The menu's button (donate_pill above), in its top left corner on every page: a yellow pill with a heart.
 // `at`: the header's left end. By touch, by mouse, and with a controller up from the tabs. True when pressed.
 static float donate_width(float scale) { return ImGui::CalcTextSize(k_donate).x + 78 * scale; }
 static bool donate_button(ImVec2 at, float scale) {
@@ -1480,13 +1543,10 @@ static bool donate_button(ImVec2 at, float scale) {
 }
 
 // The dialog: $1, $5, $20, $50 and $100, or another amount, each opening the payment page in the browser. Opened with
-// ImGui::OpenPopup("##donate") from the window this is called in; scale: 1 at 1080 lines. The log doesn't say how much
-// (players attach it to bug reports).
+// ImGui::OpenPopup("##donate") from the window this is called in; scale: 1 at 1080 lines.
 void donate_popup(float scale, ImFont *title_font) {
-    static const int amounts[] = {1, 5, 20, 50, 100};
-    static char unopened[sizeof BROS35_DONATE_URL + 8];  // (no browser opened: the address to type instead)
     static int focus_frames;
-    const int n = IM_ARRAYSIZE(amounts);
+    const int n = IM_ARRAYSIZE(k_amounts);
     const float gap = 16 * scale, pad = 48 * scale;
     ImVec2 ds = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -1499,15 +1559,16 @@ void donate_popup(float scale, ImFont *title_font) {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
     if (!open) {
-        unopened[0] = 0, focus_frames = 0;
+        focus_frames = 0;
         return;
     }
     ImGui::PushFont(title_font);
-    ImGui::TextColored(theme::heading, "DONATE TO THE SERVER");
+    const float title_px = ImGui::GetFontSize() * 0.8f;  // (the amounts')
+    ImGui::TextColored(theme::heading, "SUPPORT THE SERVER");
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, 10 * scale));
     ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted("Donations go toward running bros35's online server.");
+    ImGui::TextUnformatted(k_donate_why);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 14 * scale));
 
@@ -1515,26 +1576,15 @@ void donate_popup(float scale, ImFont *title_font) {
     const ImVec2 size((ImGui::GetContentRegionAvail().x - (n - 1) * gap) / n, 84 * scale);
     for (int i = 0; i < n; i++) {
         char label[8];
-        snprintf(label, sizeof label, "$%d", amounts[i]);
+        snprintf(label, sizeof label, "$%d", k_amounts[i]);
         if (i) ImGui::SameLine(0, gap);
-        ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
-        ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-        if (ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav)) chosen = amounts[i];
-        ImGui::PopStyleColor();
+        if (amount_button(label, size, 18 * scale, scale, title_font, title_px)) chosen = k_amounts[i];
         if (!i && focus_frames < 3) {  // (the dialog's first frames: the controller's cursor here, shown - as sync_popup's)
             ImGui::SetItemDefaultFocus();
             ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
             ImGui::SetNavCursorVisible(true);
             focus_frames++;
         }
-        bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible);
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        donate_pill(dl, a, b, 18 * scale, hot, scale);
-        ImGui::PushFont(title_font);
-        float fs = ImGui::GetFontSize() * 0.8f;
-        ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, label);
-        dl->AddText(ImGui::GetFont(), fs, ImVec2(a.x + (size.x - ts.x) * 0.5f, a.y + (size.y - ts.y) * 0.5f), DONATE_INK, label);
-        ImGui::PopFont();
     }
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + gap);
     const ImVec2 wide((ImGui::GetContentRegionAvail().x - gap) * 0.5f, 60 * scale);
@@ -1546,25 +1596,11 @@ void donate_popup(float scale, ImFont *title_font) {
     ImGui::PopStyleVar();
     ImGui::Dummy(ImVec2(0, 10 * scale));
     ImGui::PushTextWrapPos(0);
-    if (unopened[0]) ImGui::TextColored(theme::warn, "Your browser didn't open. The page is %s", unopened);
+    if (g_donate_unopened[0]) ImGui::TextColored(theme::warn, "Your browser didn't open. The page is %s", g_donate_unopened);
     else ImGui::TextDisabled("You pay in your browser, and only once you confirm it there.");
     ImGui::PopTextWrapPos();
 
-    if (chosen >= 0) {
-        char url[sizeof unopened];
-        if (chosen) snprintf(url, sizeof url, "%s/%d", BROS35_DONATE_URL, chosen);
-        else snprintf(url, sizeof url, "%s", BROS35_DONATE_URL);
-        if (getenv("LARECOMP_NO_BROWSER")) {  // (test: the address in the log, no browser)
-            LOG("[menu] test: would open %s\n", url);
-            close = true;
-        } else if (SDL_OpenURL(url)) {
-            LOG("[menu] opening the donation page\n");
-            close = true;
-        } else {
-            LOG("[menu] the donation page didn't open: %s\n", SDL_GetError());
-            snprintf(unopened, sizeof unopened, "%s", url);
-        }
-    }
+    if (chosen >= 0 && donate_open(chosen)) close = true;
     if (close) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -1714,7 +1750,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImVec2 corner = ImGui::GetCursorScreenPos();
         g_header_left = corner.x - ImGui::GetWindowPos().x + donate_width(scale) + 22 * scale;
         if (menu_window_header(scale, g_font_big)) set_open(false);
-        g_header_left = 0;  // (the start screen's Settings has the header too; DONATE TO THE SERVER is on its main page)
+        g_header_left = 0;  // (the start screen's Settings has the header too; SUPPORT THE SERVER is on its main page)
         if (donate_button(corner, scale)) ImGui::OpenPopup("##donate");
 
         bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the

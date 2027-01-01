@@ -29,6 +29,8 @@ bool opt_action(const char *label, const char *value, const char *desc, bool upp
 // an on / off item (a mod, a cheat file's entry): a check box on the right, the value (if any) before it; true when
 // activated (the caller flips it)
 bool opt_check(const char *label, bool on, const char *value, const char *desc, bool upper = true);
+// the item just drawn, one of the caller's own among the rows: its description, shown while it's selected or hovered
+void opt_item_desc(const char *desc);
 // text: the value shown on the right (hint when empty); A / click turns the row into a text field (the on-screen
 // keyboard with a controller). True when Enter / the keyboard confirmed a change.
 #include <stddef.h>
