@@ -29,15 +29,22 @@ a { color: var(--coin); text-underline-offset: .2em; }
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23c84c0c' d='M0 0h40v40H0z'/%3E%3Cpath fill='%23fca06c' d='M0 0h40v3H0z'/%3E%3Cpath stroke='%233c1204' stroke-width='2' d='M0 20h40M20 0v20M10 20v20M30 20v20'/%3E%3Cpath fill='none' stroke='%23140e22' stroke-width='2' d='M0 0h40v40H0z'/%3E%3C/svg%3E") 0 0 / var(--u) var(--u); }
 .sky > svg { position: absolute; pointer-events: none; }
 .cloud { width: 8rem; height: 4.5rem; animation: drift 160s linear infinite; }
-.c1 { top: 24%; left: 4%; }
-.c2 { top: 17%; left: 80%; width: 10.5rem; height: 5.9rem; animation-duration: 210s; }
-.c3 { top: 46%; left: 88%; width: 6rem; height: 3.4rem; animation-duration: 260s; }
+.c1 { top: 32%; left: 4%; }
+.c2 { top: 29%; left: 80%; width: 10.5rem; height: 5.9rem; animation-duration: 210s; }
+.c3 { top: 53%; left: 88%; width: 6rem; height: 3.4rem; animation-duration: 260s; }
 @keyframes drift { 50% { transform: translateX(-9vw); } }
 .hill, .bush, .pipe { bottom: calc(var(--u) * 2); }
 .h1 { left: -2.5rem; width: 17rem; height: 6.46rem; }
 .h2 { right: 9.5%; width: 10rem; height: 3.8rem; }
 .bush { left: 17%; width: 8rem; height: 2.4rem; }
 .pipe { right: 3.5%; width: 4.2rem; height: 5.56rem; }
+
+.support { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1.5rem;
+  margin-bottom: 1.5rem; padding: .75rem 1rem; background: var(--deep); border: 3px solid var(--coin); border-radius: 10px; box-shadow: 0 0 0 3px var(--ink); }
+.support p { margin: 0; color: var(--dim); }
+.support strong { display: block; color: var(--coin); }
+.support .amounts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.support .button { margin: 0; padding: .4rem .8rem; min-width: 3.2rem; text-align: center; }
 
 .hud { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 1rem 1.5rem; margin-block: 0; }
 .hud dt, .hud dd { margin: 0; font-family: var(--pixel); text-shadow: 2px 2px 0 var(--ink); }
@@ -148,7 +155,7 @@ footer p { margin: 0 0 .8rem; max-width: 58ch; }
   main, footer { grid-template-columns: minmax(0, 1fr); }
   main { gap: 3.2rem; }
   .hud { grid-template-columns: repeat(2, auto); }
-  .c1 { top: 25%; left: -5rem; }
+  .c1 { top: 45%; left: -5rem; }
   .c2, .h2, .bush { display: none; }
 }
 @media (max-width: 480px) {
