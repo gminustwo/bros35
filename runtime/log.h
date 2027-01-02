@@ -2,6 +2,7 @@
 // seconds since the start, the player's home folder hidden, the newest 10 kept.
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -26,6 +27,19 @@ void log_finish(const char *how);
 // what stderr was before the log took it (Windows: a HANDLE, -1 none; elsewhere a file descriptor, -1 none), for the
 // new process.
 intptr_t log_before_exec(const char *why);
+// The session logs in the folder, the newest first (the Report a bug page: runtime/report.c): how many, at most max
+typedef struct {
+    char path[1100];
+    char name[64];     // "bros35_2026-11-28_19-30-05.log"
+    bool this_run;     // the log this session writes
+    int64_t size;      // bytes
+    int64_t started;   // time(NULL) seconds: when its session started, from its name (0: not in it)
+    int64_t modified;  // ... and when it was last written: about when the session ended
+} LogFile;
+#define LOG_FILES_MAX 10  // (as many as are kept)
+int log_files(LogFile *out, int max);
+bool log_from_steam(void);             // started through Steam
+void log_cpu_text(char *out, size_t n);  // the CPU's name, its logical processors, AVX2
 // The presenter, each frame: a [perf] line every 30 s (frame rate, average and worst frame times, memory)
 void log_frame_presented(void);
 

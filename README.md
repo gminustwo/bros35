@@ -68,8 +68,14 @@ lobby; **Always** never waits - its battles against bots start at once.
 
 ## Reporting a problem
 
-Please report bugs on the [Issues tab](https://github.com/gminustwo/bros35/issues) - not on Discord or anywhere else -
-with its **Bug report** form, and request features on
+The quickest way is from bros35 itself: **Report a bug** in the start screen's Settings or in the F1 menu asks the
+form's questions, fills in your setup, and sends the report to [Issues](https://github.com/gminustwo/bros35/issues) with
+the log of the play session you pick: this one's, or an earlier one's after a crash. You sign in with your GitHub account
+(a code to enter at github.com/login/device), so the report is yours: GitHub tells you of replies, and you can add
+screenshots there.
+
+Or open the [Issues tab](https://github.com/gminustwo/bros35/issues) and use its **Bug report** form. Please report bugs
+only there, not on Discord or anywhere else, and request features on
 [Discussions > Feature Requests](https://github.com/gminustwo/bros35/discussions/categories/feature-requests), where
 others can upvote them (if someone asked already, upvote theirs). The bug report form asks for:
 
@@ -155,6 +161,8 @@ others can upvote them (if someone asked already, upvote theirs). The bug report
 - **Game files** from your own dump: the extracted `exefs` and `romfs` folders, or a **.nup** package
   ([the NUP format](https://github.com/a55uka/nup)).
 - **Updates** from the start screen (Windows and the AppImage install them in place).
+- **Report a bug** from inside bros35 (its Settings, or the F1 menu): your answers and the session's log go to GitHub
+  Issues under your GitHub account - see [Reporting a problem](#reporting-a-problem).
 - **Portable** on Windows: everything bros35 writes stays in its folder.
 
 ## Requirements

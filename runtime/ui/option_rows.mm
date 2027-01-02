@@ -132,9 +132,19 @@ static int row(const char *label, const std::string &value, bool changed, const 
         right = rx - gap;
     }
     if (!value.empty()) {
-        float vw = ImGui::CalcTextSize(value.c_str()).x, vx = right - vw;
+        std::string v = value;
+        {   // too long for the room its label leaves (a bug report's answers): cut short with "..."
+            ImFont *font = ImGui::GetFont();
+            float room = right - (p.x + pad + ImGui::CalcTextSize(t.c_str()).x + fs);
+            if (room > 2 * fs && ImGui::CalcTextSize(v.c_str()).x > room) {
+                const char *rest = NULL;
+                font->CalcTextSizeA(fs, room - ImGui::CalcTextSize("...").x, 0, v.c_str(), NULL, &rest);
+                v = std::string(v.c_str(), rest) + "...";
+            }
+        }
+        float vw = ImGui::CalcTextSize(v.c_str()).x, vx = right - vw;
         dl->AddText(ImVec2(vx, ty), off ? IM_COL32(110, 116, 140, 255) : changed ? IM_COL32(255, 255, 255, 255)
-                                                                                : IM_COL32(214, 222, 246, 255), value.c_str());
+                                                                                : IM_COL32(214, 222, 246, 255), v.c_str());
     }
     ImGui::PopID();
     return step;
