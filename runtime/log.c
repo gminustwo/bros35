@@ -61,7 +61,7 @@
 #define LOG_HARD_CAP (12u << 20)  // not even those past this
 #define LOG_NAME "bros35_"
 
-static char g_path[1024];
+static char g_path[1024], g_dir[1024];  // (this session's file, and the folder of them all)
 static double g_t0;
 static volatile int g_on, g_direct, g_finished, g_stdout_too;
 static volatile unsigned g_sync_asked, g_sync_seen;  // (sync_writer)
@@ -438,39 +438,76 @@ static void adopt_old(const char *old, const char *dir) {
     rename(old, to);
 }
 static int name_cmp(const void *a, const void *b) { return strcmp(*(char *const *)b, *(char *const *)a); }  // newest first
-static void prune(const char *dir, int keep) {  // the newest `keep` stay
-    char *names[512];
+// the session logs' names in dir, the newest first (each to be freed)
+static int list_names(const char *dir, char *names[], int max) {
     int n = 0;
 #ifdef _WIN32
     char pat[1100];
     snprintf(pat, sizeof pat, "%s/" LOG_NAME "*.log", dir);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
+    if (h == INVALID_HANDLE_VALUE) return 0;
     do {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < 512) names[n++] = strdup(fd.cFileName);
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < max && (names[n] = strdup(fd.cFileName))) n++;
     } while (FindNextFileA(h, &fd));
     FindClose(h);
 #else
     DIR *d = opendir(dir);
     struct dirent *e;
-    if (!d) return;
-    while ((e = readdir(d)) && n < 512) {
+    if (!d) return 0;
+    while ((e = readdir(d)) && n < max) {
         const size_t l = strlen(e->d_name);
-        if (!strncmp(e->d_name, LOG_NAME, sizeof LOG_NAME - 1) && l > 4 && !strcmp(e->d_name + l - 4, ".log"))
-            names[n++] = strdup(e->d_name);
+        if (!strncmp(e->d_name, LOG_NAME, sizeof LOG_NAME - 1) && l > 4 && !strcmp(e->d_name + l - 4, ".log") &&
+            (names[n] = strdup(e->d_name)))
+            n++;
     }
     closedir(d);
 #endif
     qsort(names, (size_t)n, sizeof *names, name_cmp);
+    return n;
+}
+static void prune(const char *dir, int keep) {  // the newest `keep` stay
+    char *names[512];
+    int n = list_names(dir, names, 512);
     for (int i = 0; i < n; i++) {
-        if (i >= keep && names[i]) {
+        if (i >= keep) {
             char p[1100];
             snprintf(p, sizeof p, "%s/%s", dir, names[i]);
             remove(p);
         }
         free(names[i]);
     }
+}
+
+int log_files(LogFile *out, int max) {
+    if (!g_dir[0]) return 0;
+    const char *mine = strrchr(g_path, '/'), *back = strrchr(g_path, '\\');
+    if (back > mine) mine = back;
+    mine = mine ? mine + 1 : g_path;
+    char *names[64];
+    int n = list_names(g_dir, names, 64), k = 0;
+    for (int i = 0; i < n; i++) {
+        LogFile *f = &out[k];
+        struct stat st;
+        if (k < max && strlen(names[i]) < sizeof f->name) {
+            memset(f, 0, sizeof *f);
+            snprintf(f->name, sizeof f->name, "%s", names[i]);
+            snprintf(f->path, sizeof f->path, "%s/%s", g_dir, names[i]);
+            f->this_run = g_on && !strcmp(names[i], mine);
+            if (!stat(f->path, &st)) f->size = st.st_size, f->modified = st.st_mtime;
+            if (f->this_run) f->size = (int64_t)g_written, f->modified = time(NULL);  // (Windows: an open file's are old)
+            struct tm t = {0};
+            if (sscanf(names[i], LOG_NAME "%d-%d-%d_%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min,
+                       &t.tm_sec) == 6) {
+                t.tm_year -= 1900, t.tm_mon--, t.tm_isdst = -1;
+                const time_t at = mktime(&t);
+                if (at != (time_t)-1) f->started = at;
+            }
+            if (f->size > 0) k++;  // (an empty one has nothing to send)
+        }
+        free(names[i]);
+    }
+    return k;
 }
 
 #ifdef _WIN32
@@ -500,6 +537,7 @@ static bool g_continued;  // (this process goes on in the file of the one that s
 int log_start(const char *dir) {
     if (g_on) return 0;
     g_t0 = mono_s();
+    snprintf(g_dir, sizeof g_dir, "%s", dir);
     home_init();
     const char *cont = getenv("BROS35_LOG_FILE");
     if (cont && *cont) {  // (an update's restart: the same session's file)
@@ -690,7 +728,7 @@ static void os_text(char *out, size_t n) {
 }
 
 // the CPU's name, its logical processors and whether it has AVX2 (the game code's x86-64-v3 build needs it)
-static void cpu_text(char *out, size_t n) {
+void log_cpu_text(char *out, size_t n) {
     char name[160] = "?";
     int cores = 0;
 #ifdef _WIN32
@@ -845,6 +883,13 @@ static bool exe_dir(char *out, size_t n) {
     return true;
 }
 
+bool log_from_steam(void) {
+    static const char *const vars[] = {"SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamAppId", "SteamEnv"};
+    for (size_t i = 0; i < sizeof vars / sizeof *vars; i++)
+        if (getenv(vars[i])) return true;
+    return false;
+}
+
 void log_start_lines(const char *how) {
     extern const char *rt_version(void);  // (runtime/ui/launcher.mm)
     char dir[1024] = "", probe[1100], package[300] = "";
@@ -865,9 +910,7 @@ void log_start_lines(const char *how) {
     } else snprintf(package, sizeof package, "%s", source ? "built from source" : "a Linux build");
 #endif
     fprintf(stderr, "[start] bros35 %s, build %s (%s), %s\n", rt_version(), BROS35_COMMIT, BROS35_BUILD_DATE, package);
-    static const char *const steam_vars[] = {"SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamAppId", "SteamEnv"};
-    bool steam = false;
-    for (size_t i = 0; i < sizeof steam_vars / sizeof *steam_vars; i++) steam |= getenv(steam_vars[i]) != NULL;
+    const bool steam = log_from_steam();
     const char *rl = getenv("RECOMPLAUNCHER"), *rlv = getenv("RECOMPLAUNCHER_VERSION");
     fprintf(stderr, "[start] started %s%s%s%s%s\n", how ? how : "?", steam ? ", through Steam" : ", not through Steam",
             rl ? ", through RecompLauncher" : "", rl && rlv ? " " : "", rl && rlv ? rlv : "");
@@ -880,7 +923,7 @@ void log_start_lines(const char *how) {
     else fprintf(stderr, "[start] no log file of its own (logs/ could not be written): these lines go only where stderr goes\n");
     char os[400], cpu[300];
     os_text(os, sizeof os);
-    cpu_text(cpu, sizeof cpu);
+    log_cpu_text(cpu, sizeof cpu);
     long long total, free_mb, used;
     memory_mb(&total, &free_mb, &used);
     fprintf(stderr, "[pc] %s\n", os);

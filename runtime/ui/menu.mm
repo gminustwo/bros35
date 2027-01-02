@@ -34,6 +34,7 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 #include "../discord.h"
 }
 #include "../savesync.h"
+#include "../report.h"
 
 // ------------------------------------------------------------------ state shared with the main thread
 static std::atomic<bool> g_open{false};
@@ -999,8 +1000,8 @@ static void tab_gameplay(void) {
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
         // bros35's Discord server (user 2026-11-27): opens the invite in the browser
         if (opt_button("Join the Discord", "Chat, news and other players: bros35's Discord server, Super Mario Bros 35 "
-                                           "Recomp. Opens the invite in your browser.\n\nReport bugs and ask for "
-                                           "features on GitHub's Issues tab, not on Discord.")) {
+                                           "Recomp. Opens the invite in your browser.\n\nBugs go on GitHub, not on "
+                                           "Discord: see Report a bug, above.")) {
             if (!SDL_OpenURL(BROS35_DISCORD_INVITE)) LOG("[menu] the Discord invite didn't open: %s\n", SDL_GetError());
         }
     }
@@ -1145,6 +1146,222 @@ static void tab_quit(float scale, bool in_game) {
         if (opt_action("Cancel", "", "Stays where you are.")) ask = 0;
     }
     sync_rows();
+    opt_end();
+}
+
+// Report a bug (runtime/report.c): the Bug report form's questions, the log to send with it, and sending it to the
+// project's GitHub Issues under the player's own GitHub account - the log always goes with it (no log, no report).
+// The same page on the start screen's Settings and in the game (user 2027-01-01: as in the other ports).
+static bool g_game_ran;  // (the game has been drawn since bros35 started: menu_render)
+static std::string when_text(int64_t t) {  // "Nov 21, 18:23"
+    time_t tt = (time_t)t;
+    struct tm *lt = localtime(&tt);
+    char b[64] = "";
+    if (lt) strftime(b, sizeof b, "%b %d, %H:%M", lt);
+    return b;
+}
+static std::string session_text(const LogFile &l) {  // "Nov 21, 18:23 to 19:05"
+    std::string end = when_text(l.modified);
+    if (!l.started) return end;
+    std::string start = when_text(l.started);
+    if (start == end) return start;
+    if (start.size() > 8 && end.size() > 8 && start.compare(0, 6, end, 0, 6) == 0) end = end.substr(8);  // (same day)
+    return start + " to " + end;
+}
+
+static void report_open_page(const char *url) {
+    if (getenv("LARECOMP_NO_BROWSER")) LOG("[menu] test: would open %s\n", url);
+    else if (!SDL_OpenURL(url)) LOG("[menu] no browser opened: %s\n", SDL_GetError());
+}
+#ifndef __ANDROID__
+static void open_file(const char *path) {  // (its own program: a text editor for a log, the file manager for a folder)
+    char url[1200];
+    snprintf(url, sizeof url, "file://%s%s", path[0] == '/' ? "" : "/", path);
+    for (char *c = url; *c; c++) if (*c == '\\') *c = '/';
+    report_open_page(url);
+}
+#endif
+
+static void tab_report(bool in_game) {
+    static ReportForm f;  // (kept while bros35 runs: closing the menu doesn't lose what was typed)
+    static bool own_copy, log_ok, setup_filled, shot_test = getenv("LARECOMP_REPORT_TEST") != NULL;
+    static int was_state = -1;
+    if (!setup_filled) {
+        report_setup_text(f.setup, sizeof f.setup);
+        setup_filled = true;
+        if (shot_test) {  // (test: a page filled in, for a screenshot)
+            snprintf(f.title, sizeof f.title, "The battle froze when World 2-1 started");
+            snprintf(f.what, sizeof f.what, "The picture stopped for about five seconds and the sound stuttered.");
+            snprintf(f.where, sizeof f.where, "A 35-Player Battle on the default server, the second course. Every time.");
+        }
+    }
+    ReportState rs;
+    report_state(&rs);
+    // the logs, looked up once a second. The one offered: this session's once the game has run in it - else (the start
+    // screen just opened, after a crash say) the session's before - until the player picks another
+    static LogFile logs[LOG_FILES_MAX];
+    static int nlogs;
+    static double looked = -10;
+    static std::string picked;  // (its name)
+    if (fabs(ImGui::GetTime() - looked) >= 1) nlogs = log_files(logs, LOG_FILES_MAX), looked = ImGui::GetTime();
+    int log_sel = 0;
+    if (!in_game && !g_game_ran && nlogs > 1 && logs[0].this_run) log_sel = 1;
+    for (int i = 0; i < nlogs; i++) if (picked == logs[i].name) log_sel = i;
+    // the code shown: GitHub's page opens; on the start screen the code goes on the clipboard too, to paste there (SDL's
+    // clipboard is the main thread's: the in-game menu is drawn on the render thread)
+    static bool clipped;
+    if (rs.state == REP_AUTHORIZE && was_state != REP_AUTHORIZE) {
+        clipped = !in_game && SDL_SetClipboardText(rs.user_code);
+        report_open_page(rs.verify_url);
+    }
+    was_state = rs.state;
+    float scale = ImGui::GetFontSize() / 34;  // (as the other option-row pages)
+
+    opt_begin("##report", scale);
+    opt_section("Your report");
+    auto text_row = [&](const char *label, char *buf, size_t cap, const char *desc) {
+        std::string d = desc;
+        if (buf[0]) d += std::string("\n\nNow: ") + buf;
+        opt_text(label, buf, cap, "Not filled in", d.c_str());
+    };
+    text_row("Title", f.title, sizeof f.title, "A few words on what went wrong, such as \"Freeze when World 2-1 "
+             "starts\". One problem per report, please.");
+    text_row("What happened", f.what, sizeof f.what, "What you saw or heard, and what you expected instead.");
+    text_row("Where and how", f.where, sizeof f.where, "Where: a 35-Player Battle (on a server or against bots on your "
+             "computer), Course Practice (which course), the start screen or a menu - and the moment.\n\nHow to make it "
+             "happen: does it happen every time? The steps to get there help a lot.");
+    text_row("Your setup", f.setup, sizeof f.setup, "Filled in for you: your controller, whether you started bros35 from "
+             "Steam, your display and picture settings, your online settings, CPU and graphics card. Add anything else "
+             "that may matter.");
+
+    opt_section("The log");
+    if (!nlogs) {
+        opt_disable_next();
+        opt_action("No log found", "", "bros35 couldn't write a log in this session (its logs folder can't be written), and "
+                   "there's none from an earlier one. A report can't be sent without a log.");
+    } else {
+        std::vector<std::string> names;
+        for (int i = 0; i < nlogs; i++) names.push_back(logs[i].this_run ? "This one" : session_text(logs[i]));
+        std::vector<const char *> shown;
+        for (const std::string &n : names) shown.push_back(n.c_str());
+        const LogFile &l = logs[log_sel];
+        char d[900];
+        snprintf(d, sizeof d, "Which play session had the problem? Its log goes with the report, always.\n\nAfter a crash or "
+                 "a freeze it's an earlier session, not this one: each start of bros35 writes a new log, and the newest %d "
+                 "are kept. Right goes back in time.\n\nNow: %s\n%s, %lld KB", LOG_FILES_MAX,
+                 l.this_run ? "the session you're in" : session_text(l).c_str(), l.name, (long long)(l.size + 1023) / 1024);
+        int sel = log_sel;
+        if (opt_choice("Session", &sel, shown.data(), nlogs, sel, d, false)) log_sel = sel, picked = logs[sel].name, log_ok = false;
+#ifndef __ANDROID__
+        if (opt_action("Open the log", "", "Opens that session's log, so you can see what's sent. Your user folder's name "
+                       "is left out of it."))
+            open_file(logs[log_sel].path);
+#endif
+    }
+
+    opt_section("Before you send it");
+    if (opt_check("My own copy of the game", own_copy, "", "I'm playing my own copy of Super Mario Bros. 35 for Nintendo "
+                  "Switch, version 1.0.2."))
+        own_copy = !own_copy;
+    if (opt_check("The log is from that session", log_ok, "", "The log chosen above is from the play session where the "
+                  "problem happened, not from a later start of bros35."))
+        log_ok = !log_ok;
+    if (opt_check("I looked at the open issues", f.checked_issues, "", "This problem isn't there yet (See the open issues "
+                  "opens them in your browser). If it is, add to that one on GitHub instead."))
+        f.checked_issues = !f.checked_issues;
+    if (opt_action("See the open issues", "", "Opens the problems reported so far, on GitHub, in your browser.")) {
+        char url[200];
+        snprintf(url, sizeof url, "https://github.com/%s/issues", report_repo());
+        report_open_page(url);
+    }
+
+    opt_section("Send it to GitHub");
+    bool ready = f.title[0] && f.what[0] && f.where[0] && nlogs && own_copy && log_ok;
+    std::string missing;
+    if (!f.title[0]) missing += "\n- the title";
+    if (!f.what[0]) missing += "\n- what happened";
+    if (!f.where[0]) missing += "\n- where and how";
+    if (!nlogs) missing += "\n- a log";
+    if (!own_copy) missing += "\n- the check that it's your own copy";
+    if (!log_ok) missing += "\n- the check that the log is from that session";
+    if (!report_available()) {  // (no GitHub App in this build: the form below)
+    } else if (rs.state == REP_SIGNED_OUT) {
+        if (opt_action("Sign in with GitHub", "", "The report goes on bros35's GitHub page under your own GitHub account, so "
+                       "GitHub tells you when someone replies, and you can add screenshots or a video.\n\nSigning in shows a "
+                       "code: bros35 opens github.com/login/device in your browser (or open it on your phone). Enter the "
+                       "code there and authorize bros35.\n\nNo GitHub account? Making one is free. The sign-in is kept only "
+                       "until bros35 closes."))
+            report_sign_in();
+    } else if (rs.state == REP_CODE) {
+        opt_disable_next();
+        opt_action("Signing in", "...", "Asking GitHub for a sign-in code.");
+        if (opt_action("Cancel sign-in", "", "Stops signing in.")) report_sign_in_cancel();
+    } else if (rs.state == REP_AUTHORIZE) {
+        char desc[700];
+        long left = (long)(rs.code_expires - time(NULL));
+        snprintf(desc, sizeof desc, "Go to %s (in your browser, or on your phone), enter this code and authorize bros35.%s\n\n"
+                 "It works for %ld more minutes. Select this to open the page again.", rs.verify_url,
+                 clipped ? " The code is on the clipboard too." : "", left > 0 ? (left + 59) / 60 : 0);
+        if (opt_action("Enter on GitHub", rs.user_code, desc)) report_open_page(rs.verify_url);
+        if (opt_action("Cancel sign-in", "", "Stops signing in.")) report_sign_in_cancel();
+    } else if (rs.state == REP_SIGNED_IN) {
+        std::string d = "Sends the log first (as a secret gist on your GitHub account: only those with its link see it), then "
+                        "the report with that link. Reports are public.";
+        if (!ready) d = "Fill these in first:" + missing, opt_disable_next();
+        if (opt_action("Send the report", "", d.c_str()) && ready) {
+            const LogFile &l = logs[log_sel];
+            snprintf(f.log_path, sizeof f.log_path, "%s", l.path);
+            snprintf(f.log_label, sizeof f.log_label, "%s", l.this_run ? "the log of the session it was sent from"
+                     : ("the log of an earlier session, " + session_text(l)).c_str());
+            report_send(&f);
+        }
+        if (opt_action("Sign out", rs.login, "Forgets the GitHub sign-in now (it's forgotten anyway when bros35 closes)."))
+            report_sign_out();
+    } else if (rs.state == REP_SENDING) {
+        opt_disable_next();
+        opt_action(rs.step[0] ? rs.step : "Sending...", "", "Sending the log, then the report.");
+    } else if (rs.state == REP_SENT) {
+        char label[64];
+        snprintf(label, sizeof label, "Open issue #%d", rs.issue_number);
+        if (opt_action(label, "", "Sent. Opens your report on GitHub: add screenshots or a short video there (drag them "
+                       "into a comment). GitHub tells you when someone replies.") && rs.issue_url[0])
+            report_open_page(rs.issue_url);
+        if (opt_action("Write another report", "", "Clears the page for a new report (the setup stays).")) {
+            f.title[0] = f.what[0] = f.where[0] = 0;
+            f.checked_issues = false, own_copy = log_ok = false;
+            report_sent_done();
+        }
+    }
+    if (rs.state != REP_SENT && rs.state != REP_SENDING) {
+#ifdef __ANDROID__
+        const char *how = "Opens the Bug report form in your browser with your answers filled in. The form needs the log too: "
+                          "it's on your phone in Android/data/io.github.bros35/files/logs, which a computer can copy over "
+                          "USB. It needs a GitHub account (making one is free).";
+#else
+        const char *how = "Opens the Bug report form in your browser with your answers filled in, and the folder with the logs "
+                          "beside it: drag the log named above into the form's Session log box, then submit the form there. "
+                          "It needs a GitHub account (making one is free).";
+#endif
+        if (opt_action(report_available() ? "Use the form on GitHub instead" : "Open the form on GitHub", "", how)) {
+            static char url[16384];
+            report_form_url(&f, url, sizeof url);
+            report_open_page(url);
+#ifndef __ANDROID__
+            if (nlogs) {  // (its folder)
+                std::string dir = logs[log_sel].path;
+                size_t cut = dir.find_last_of("/\\");
+                if (cut != std::string::npos) open_file(dir.substr(0, cut).c_str());
+            }
+#endif
+        }
+    }
+    if (rs.state == REP_SENT || rs.error[0]) {
+        ImGui::Dummy(ImVec2(0, 10 * scale));
+        ImGui::PushTextWrapPos(0);
+        if (rs.state == REP_SENT) ImGui::TextColored(theme::good, "Sent: issue #%d, with the log. Thank you!", rs.issue_number);
+        else ImGui::TextColored(theme::bad, "%s", rs.error);
+        ImGui::PopTextWrapPos();
+    }
     opt_end();
 }
 
@@ -1316,8 +1533,9 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
     if (prelaunch) tabs[ntabs++] = {"Prelaunch", -1, true};
     // (ids stay: test hooks. 2 was Mods and 5 Cheats - Metroid Prime's, gone: user 2026-11-27; 3, 4 and 7 were LAS
     // Recomp's)
-    static const char *names[] = {"Video", "Audio", "", "", "", "", "Gameplay", "", "Controls", "Quit"};
-    static const int order[] = {6, 0, 1, 8, 9};  // Gameplay, Video, Audio, Controls, Quit
+    static const char *names[] = {"Video", "Audio", "", "", "", "", "Gameplay", "", "Controls", "Quit",
+                                  "Report a bug"};
+    static const int order[] = {6, 0, 1, 8, 10, 9};  // Gameplay, Video, Audio, Controls, Report a bug, Quit
     // (Quit: in game only - the start screen has its own QUIT)
     for (int i : order)
         if (in_game || i != 9) tabs[ntabs++] = {names[i], i, true};
@@ -1423,6 +1641,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                 case 6: tab_gameplay(); break;
                 case 8: tab_about(); break;
                 case 9: tab_quit(scale, in_game); break;
+                case 10: tab_report(in_game); break;
                 }
                 if (t.id == -1 || t.id == 8) {
                     // pages of ImGui's own controls (Prelaunch, Controls): Down with nowhere further down to go - text
@@ -1657,6 +1876,7 @@ extern "C" void menu_notice(const char *text, double seconds) {
 }
 
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
+    g_game_ran = true;
     const double tw = target_w, th = target_h;
     bool open = g_open.load();
     bool kbd = g_kbd.load() == 1;

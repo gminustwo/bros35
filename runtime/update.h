@@ -33,6 +33,11 @@ void update_install_start(void);
 // Starts the new version in this one's place (returns only if it couldn't)
 void update_restart(void);
 
+// (also runtime/report.c) The system's curl; the JSON string after "key": (the first from at on), unescaped into out:
+// where its value ends, NULL if there's none
+bool find_curl(char *out, size_t n);
+const char *json_str(const char *at, const char *key, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

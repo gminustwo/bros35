@@ -697,6 +697,10 @@ extern __thread uint64_t g_blocked_ns;
 // nothing to draw into (minimised window).
 bool vk_frame_begin(const float clear[4]) {
     cur_frame.ok = false;
+    // minimized: nothing to show, and no window image asked for. With some drivers the wait for one then never ends, and
+    // the start screen froze for good (OrigamiRecomp's issue #1, during the GitHub sign-in: the browser it opens, or the
+    // player, minimizes this window)
+    if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) return false;
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     if (!w || !h) return false;  // minimised
@@ -1204,6 +1208,9 @@ void ui_window_init(void) {
 }
 
 SDL_Window *ui_window(void) { return window; }
+
+// The GPU in use, by its driver's name for it ("" before the device is chosen): the bug report's setup (runtime/report.c)
+const char *vk_gpu_name(void) { return g_vk.props.deviceName; }
 
 void backend_init(void) {
     while (!atomic_load(&ui_ready)) SDL_Delay(1);
