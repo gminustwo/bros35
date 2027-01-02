@@ -44,7 +44,7 @@
 #include "update.h"
 
 #ifndef REPORT_CLIENT_ID
-#define REPORT_CLIENT_ID ""  // (empty: the page offers the form on GitHub instead)
+#define REPORT_CLIENT_ID "Iv23lie2J38Fyo8NrGJc"  // "bros35 bug reports" (empty: the page opens the web form instead)
 #endif
 #define REPORT_REPO "gminustwo/bros35"
 #define LOG_MAX (10 * 1024 * 1024)  // a log sent: at most this much (a bigger one: its start and its end)
